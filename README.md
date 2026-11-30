@@ -424,8 +424,17 @@ cargo run --release --features gpui-fast      # 直接用
 ```
 
 
-它会依次渲染空窗口、带图片的窗口、三份菜单、About/错误对话框、Values 表格窗口，并断言
-「Help ▸ About 打开对话框」「⌘⇧V 触发粘贴动作」「View 打开表格窗口」三条交互路径。
+它会依次渲染空窗口、带图片的窗口、三份菜单、About/错误对话框、五种输入格式（PNG / JPEG /
+PDF / SVG / EPS，后者需要系统里的 Ghostscript）、Values 表格窗口，并断言「Help ▸ About 打开
+对话框」「⌘⇧V 触发粘贴动作」「View 打开表格窗口」三条交互路径，以及「每种格式都能打开、
+不弹错误对话框」。
+
+测试用的示例图 `tests/example_figure.{png,jpg,pdf,svg,eps}` 由 `tests/make_example_figure.py`
+（matplotlib）生成，脚本会把文件写到当前目录，所以要在 `tests/` 里运行：
+
+```sh
+cd tests && python3 make_example_figure.py
+```
 
 ## 目录结构
 
@@ -440,6 +449,8 @@ cargo run --release --features gpui-fast      # 直接用
 | `src/screenshot.rs` | 一键截图的平台适配（macOS `screencapture` / Linux 桌面截图工具探测） |
 | `src/window_view.rs` | 主视图：布局、鼠标/键盘交互、菜单、滚动、拖放、自适应缩放、输出 |
 | `tests/snapshot.rs` | 离屏界面快照与交互断言（`harness = false`，在平台主线程跑） |
+| `tests/example_figure.*` | 同一张误差棒图的 PNG/JPEG/PDF/SVG/EPS 五种格式，供快照测试覆盖各输入路径 |
+| `tests/make_example_figure.py` | 生成上面这组示例图（matplotlib） |
 | `src/values_view.rs` | "Values" 窗口：`gpui-component` 表格、数字格式、排序（与主窗口共用）、导出、复制、选中删除、随主窗口关闭 |
 | `src/theme.rs` | GTK2 配色；把调色板映射到 `gpui-component` 的设计 token；画布上的标记绘制 |
 | `src/actions.rs` | 菜单动作定义 |
