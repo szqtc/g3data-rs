@@ -161,7 +161,7 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 | 文件对话框失败不再静默 | 无 portal 的环境点 Open / Save As（含 Values 窗），必须弹错误；用户取消时静默。代码在 `window_view.rs` `do_open` / `do_save_as` 与 `values_view.rs` `do_save_as` |
 | 原生对话框不设超时 | macOS/Windows 打开 Open/Save 后**停留 10 s 再选文件**，必须正常返回，不能弹 “native file dialog did not respond”；只有 Linux 走 `file_dialog::portal_timeout()`（5 s → zenity/kdialog）。三个调用点见上一行 |
 | 空 `DBUS_SESSION_BUS_ADDRESS` | 单测 `a_blank_dbus_session_address_is_treated_as_unset`；在 `DBUS_SESSION_BUS_ADDRESS=` 的终端里启动，Open 应正常打开对话框而不是地址错误 |
-| 无桌面会话的 Open / Save | `XDG_CURRENT_DESKTOP` 未设置时按 `Ctrl+O` 应直接弹 zenity/kdialog；本机在 Xephyr 下用 zenity 选中文件并成功载入。`G3DATA_FILE_DIALOG=portal` 可强制 portal。`portal_timeout()` 重构后应再点一次确认回退仍生效 |
+| 无桌面会话的 Open / Save | `XDG_CURRENT_DESKTOP` 未设置时按 `Ctrl+O` 直接弹 zenity/kdialog；本机已在 Xephyr 下用 zenity 选中文件并成功载入。强制 `G3DATA_FILE_DIALOG=portal` + 坏 portal 时也能在 5 s 后回退 zenity（已复测） |
 | X11 剪贴板图片 | 用自建 `image/png` selection owner 放一张图，`Ctrl+Shift+V` 应载入 `Pasted image`；本机已验证 |
 | 极简字体 UI | 用 fontconfig 只暴露缺少 `₁`/`▸` 的字体族，窗口文案仍应完整显示（`X1` / `log10` / `>`）；本机已用 Liberation 字形伪造 `DejaVu Sans` 验证 |
 | 加速键按平台绑定 | Linux/Windows File 菜单显示 `Ctrl+O` / `Ctrl+Shift+V` / `Ctrl+Shift+S`；macOS 显示 `⌘`；不应出现 `Win+…` |
@@ -187,7 +187,7 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 | 剪贴板图片 / 文本 | ✅ | 实机确认：Preview / 浏览器复制图片后 `⌘⇧V` 能载入；无图提示使用 macOS 文案（`Control+Shift+Command+4`） |
 | Capture Screen | 🟡 | 菜单项与 `⇧⌘C` 提示已在快照中确认；有/无屏幕录制权限的实际框选未跑 |
 | P1-4 / P1-5 | ⏳ | 依赖肉眼：快速拖拽窗口边缘看标题栏与中间帧；本轮未做 |
-| 打包 | ✅ | `./scripts/make-MacOS-app.sh` 产出 27.98 MB bundle；最小 `PATH` 打开 PDF/SVG 正常；`--features gpui-fast` 的独立 bundle 也能起；`open -n` 走 LaunchServices 正常 |
+| 打包 | ✅ | `./scripts/make-macOS-app.sh` 产出 27.98 MB bundle；最小 `PATH` 打开 PDF/SVG 正常；`--features gpui-fast` 的独立 bundle 也能起；`open -n` 走 LaunchServices 正常 |
 | 可选引擎 | ✅ | `cargo test -r --features gpui-fast --lib` 53/53；35 张快照与默认引擎逐字节相同 |
 
 **Linux Wayland（本机没有 Wayland 会话）**
