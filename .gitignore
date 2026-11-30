@@ -1,7 +1,7 @@
 # Cargo build output
 /target/
 
-# Packaged macOS app (scripts/make-app.sh)
+# Packaged macOS app (scripts/make-macOS-app.sh)
 /dist/
 
 # macOS metadata

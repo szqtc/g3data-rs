@@ -20,6 +20,7 @@ extern crate gpui_kit as gpui;
 
 mod actions;
 mod clipboard_image;
+mod file_dialog;
 pub mod image_doc;
 pub mod model;
 mod screenshot;
@@ -141,11 +142,35 @@ fn select_display_backend() {
     }
 }
 
+/// Whether a `DBUS_SESSION_BUS_ADDRESS` value carries no address.
+///
+/// zbus treats a present-but-empty value as an address to parse instead of as
+/// "unset", so it fails with `address error: invalid address` and the XDG
+/// portal file dialogs (File ▸ Open / Save As) never start. A shell or session
+/// helper exporting an empty variable is common enough to handle here; the
+/// variable is then removed so zbus falls back to `$XDG_RUNTIME_DIR/bus`.
+#[cfg(any(target_os = "linux", test))]
+fn dbus_session_address_is_blank(value: &std::ffi::OsStr) -> bool {
+    value.to_string_lossy().trim().is_empty()
+}
+
+#[cfg(target_os = "linux")]
+fn repair_dbus_session_address() {
+    if std::env::var_os("DBUS_SESSION_BUS_ADDRESS")
+        .as_deref()
+        .is_some_and(dbus_session_address_is_blank)
+    {
+        std::env::remove_var("DBUS_SESSION_BUS_ADDRESS");
+    }
+}
+
 /// Start the application: parse the command line and open the windows.
 pub fn run() {
     // Must run before the platform is created.
     #[cfg(target_os = "linux")]
     select_display_backend();
+    #[cfg(target_os = "linux")]
+    repair_dbus_session_address();
 
     // macOS passes a process serial number argument when the app is launched
     // from the Finder; it is not a real option.
@@ -228,12 +253,26 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-2", actions::SetControlPoint2, None),
         KeyBinding::new("alt-3", actions::SetControlPoint3, None),
         KeyBinding::new("alt-4", actions::SetControlPoint4, None),
-        KeyBinding::new("cmd-q", actions::Quit, None),
         KeyBinding::new("ctrl-q", actions::Quit, None),
     ];
+    if cfg!(target_os = "macos") {
+        bindings.push(KeyBinding::new("cmd-q", actions::Quit, None));
+    }
+
+    // `cmd` is GPUI's platform-command modifier: Command on macOS, the
+    // Windows/Super key everywhere else. Binding it off macOS would claim
+    // system-level shortcuts (Win+Q, Win+O, Win+Shift+S) and, because the menu
+    // renders the last binding for an action, would label File ▸ Open as
+    // "Win+O" instead of "Ctrl+O". macOS keeps Ctrl as a compatibility
+    // accelerator and takes Cmd for the menu hints.
+    let modifiers: &[&str] = if cfg!(target_os = "macos") {
+        &["ctrl", "cmd"]
+    } else {
+        &["ctrl"]
+    };
 
     // Zoom keys: `=` is the unshifted "+" key, so bind both spellings.
-    for modifier in ["ctrl", "cmd"] {
+    for modifier in modifiers {
         for key in ["=", "+", "shift-=", "shift-+"] {
             bindings.push(bind(cx, &format!("{modifier}-{key}"), actions::ZoomIn));
         }
@@ -244,8 +283,8 @@ fn bind_keys(cx: &mut App) {
     }
 
     // The original used Ctrl on every platform; on macOS the platform modifier
-    // (Cmd) is the expected accelerator, so both are accepted.
-    for modifier in ["ctrl", "cmd"] {
+    // (Cmd) is the expected accelerator, so both are accepted there.
+    for modifier in modifiers {
         bindings.push(bind(cx, &format!("{modifier}-o"), actions::Open));
         bindings.push(bind(cx, &format!("{modifier}-shift-s"), actions::SaveAs));
         bindings.push(bind(cx, &format!("{modifier}-w"), actions::CloseWindow));
@@ -309,6 +348,17 @@ pub fn open_window_for_doc(cx: &mut App, doc: ImageDoc, options: LoadOptions) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blank_dbus_session_address_is_treated_as_unset() {
+        use std::ffi::OsStr;
+
+        assert!(dbus_session_address_is_blank(OsStr::new("")));
+        assert!(dbus_session_address_is_blank(OsStr::new(" \t\n")));
+        assert!(!dbus_session_address_is_blank(OsStr::new(
+            "unix:path=/run/user/1000/bus"
+        )));
+    }
 
     #[test]
     fn log_axis_options_use_base_ten_names_and_keep_the_old_aliases() {

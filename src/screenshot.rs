@@ -79,7 +79,7 @@ pub fn capture() -> Result<Capture, String> {
         return Err(format!(
             "Screen capture failed: {stderr}\n\n\
              Check Screen Recording permission for g3data-rs in \
-             System Settings ▸ Privacy & Security."
+             System Settings > Privacy & Security."
         ));
     }
     Ok(Capture::Clipboard)
@@ -201,7 +201,7 @@ pub fn capture() -> Result<Capture, String> {
         "No supported screenshot tool was found. Install one of \
          gnome-screenshot, spectacle, flameshot, grim + slurp, scrot or maim; \
          or take a screenshot with your desktop shortcut and use \
-         File ▸ Paste Image."
+         File > Paste Image."
             .to_string()
     }))
 }
@@ -326,8 +326,8 @@ fn find_program(name: &str) -> Option<PathBuf> {
 pub fn capture() -> Result<Capture, String> {
     Err(
         "Screen capture is not supported on this platform. Take a screenshot \
-         with the system shortcut, save it as a PNG, and use File ▸ Open… \
-         (or File ▸ Paste Image)."
+         with the system shortcut, save it as a PNG, and use File > Open... \
+         (or File > Paste Image)."
             .to_string(),
     )
 }

@@ -1,13 +1,14 @@
 //! Vector documents (PDF, PostScript/EPS, SVG) rasterised for digitizing.
 //!
 //! GPUI draws bitmaps, so a vector page has to be turned into pixels before the
-//! control points can be placed. There is no pure-Rust PDF or PostScript
-//! renderer worth shipping, so this module drives the first external converter
-//! that happens to be installed:
+//! control points can be placed. PDF and SVG are rendered in-process (`hayro`
+//! and `resvg`), so a stock Windows install needs no external tools. A document
+//! the built-in renderer rejects falls back to the first installed converter:
 //!
 //! * PDF: `pdftocairo` / `pdftoppm` (poppler), `mutool` (MuPDF), `gs`
 //!   (Ghostscript), and on macOS the built-in `sips` as a last resort.
-//! * PostScript / EPS: `gs`, then ImageMagick (`magick`).
+//! * PostScript / EPS: `gs`, then ImageMagick (`magick`). There is no pure-Rust
+//!   PostScript interpreter, so these formats always need one of them.
 //! * SVG: `rsvg-convert`, ImageMagick, then Inkscape.
 //!
 //! Only the first page is rendered: g3data digitizes one graph at a time, and
@@ -194,12 +195,28 @@ fn find_program(name: &str, path: &OsStr) -> Option<PathBuf> {
 }
 
 fn candidate_names(dir: &Path, name: &str) -> Vec<PathBuf> {
+    candidate_names_for(dir, name, cfg!(windows))
+}
+
+/// Candidate file names for one converter in one directory.
+///
+/// Split from `candidate_names` so the Windows naming rules can be tested on
+/// every host: Ghostscript for Windows installs `gswin64c.exe` /
+/// `gswin32c.exe`, not `gs.exe`, so looking only for `gs.exe` silently loses
+/// EPS support on a stock Windows install.
+fn candidate_names_for(dir: &Path, name: &str, windows: bool) -> Vec<PathBuf> {
     let plain = dir.join(name);
-    if cfg!(windows) && Path::new(name).extension().is_none() {
-        vec![plain, dir.join(format!("{name}.exe"))]
-    } else {
-        vec![plain]
+    if !windows || Path::new(name).extension().is_some() {
+        return vec![plain];
     }
+
+    let mut names = vec![plain, dir.join(format!("{name}.exe"))];
+    if name == "gs" {
+        for alternative in ["gswin64c", "gswin32c"] {
+            names.push(dir.join(format!("{alternative}.exe")));
+        }
+    }
+    names
 }
 
 #[cfg(unix)]
@@ -708,6 +725,27 @@ mod tests {
         }
     }
 
+    /// Ghostscript for Windows publishes console executables named
+    /// `gswin64c.exe` / `gswin32c.exe`; a lookup that only appends `.exe` to
+    /// `gs` would never find them.
+    #[test]
+    fn windows_ghostscript_uses_its_console_executable_names() {
+        let dir = Path::new("C:/Program Files/gs/gs10.05.1/bin");
+        let names = candidate_names_for(dir, "gs", true);
+        for expected in ["gs", "gs.exe", "gswin64c.exe", "gswin32c.exe"] {
+            assert!(
+                names.contains(&dir.join(expected)),
+                "{expected} is missing from {names:?}"
+            );
+        }
+
+        let other = candidate_names_for(dir, "mutool", true);
+        assert_eq!(other, vec![dir.join("mutool"), dir.join("mutool.exe")]);
+
+        let unix = candidate_names_for(dir, "gs", false);
+        assert_eq!(unix, vec![dir.join("gs")]);
+    }
+
     #[test]
     fn rejects_unknown_format_with_a_clear_message() {
         let error = match rasterize(Path::new("drawing.tiff"), DPI) {
@@ -732,8 +770,8 @@ mod tests {
     #[test]
     fn a_pdf_renders_without_an_external_converter() {
         let pdf = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("example_pdf.pdf");
+            .join("tests")
+            .join("example_figure.pdf");
         let raster = rasterize(&pdf, DPI).expect("the built-in renderer handles the example PDF");
         let (width, height) = rendered_size(raster.path());
         assert!(width > 200 && height > 200, "{width}x{height} is too small");

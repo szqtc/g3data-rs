@@ -6,9 +6,9 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, div, point, prelude::*, px, rgb, size, transparent_black, AnyWindowHandle, App, Bounds,
-    ContentMask, Context, CursorStyle, Entity, FocusHandle, Focusable as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    Point, Render, ScrollEvent, SharedString, Styled, Subscription, Window,
+    ContentMask, Context, CursorStyle, Entity, FocusHandle, Focusable as _, FutureExt as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Pixels, Point, Render, ScrollEvent, SharedString, Styled, Subscription, Window,
 };
 
 use gpui_kit::component::{
@@ -42,7 +42,7 @@ const MIN_VIEW_ZOOM: f32 = 0.02;
 /// Largest display zoom. Past the point where one image pixel covers more than
 /// a screen pixel there is nothing left to reveal, only interpolation.
 const MAX_VIEW_ZOOM: f32 = 8.0;
-/// Multiplier applied by one zoom step (menu item, ⌘+ / ⌘−, or one wheel notch).
+/// Multiplier applied by one zoom step (menu item, ⌘+ / ⌘-, or one wheel notch).
 const ZOOM_STEP: f32 = 1.25;
 /// Ceiling for a re-rendered page: 64 megapixels is 256 MB once decoded.
 const MAX_DETAIL_PIXELS: f64 = 64_000_000.0;
@@ -131,14 +131,17 @@ pub struct G3dataView {
     last_title: Option<String>,
     /// Window bounds of the previous frame, to notice a resize (macOS titlebar
     /// repair).
+    #[cfg(target_os = "macos")]
     last_window_bounds: Option<Bounds<Pixels>>,
     /// Whether the window was active on the previous frame.
+    #[cfg(target_os = "macos")]
     was_active: bool,
     /// When the fullscreen action last ran, to swallow a second toggle that
     /// would land in the middle of AppKit's transition.
     fullscreen_toggled_at: Option<std::time::Instant>,
     /// When the window last changed size, so the macOS titlebar repair can
     /// wait for a live resize to settle before touching AppKit.
+    #[cfg(target_os = "macos")]
     titlebar_resize_at: Option<std::time::Instant>,
     _subscriptions: Vec<Subscription>,
 }
@@ -216,9 +219,12 @@ impl G3dataView {
             focus: cx.focus_handle(),
             image_focus: cx.focus_handle(),
             last_title: None,
+            #[cfg(target_os = "macos")]
             last_window_bounds: None,
+            #[cfg(target_os = "macos")]
             was_active: false,
             fullscreen_toggled_at: None,
+            #[cfg(target_os = "macos")]
             titlebar_resize_at: None,
             _subscriptions: subscriptions,
         };
@@ -304,7 +310,7 @@ impl G3dataView {
     }
 
     /// Open decoded image bytes: in this window when it is empty, otherwise in
-    /// a new window, exactly like File ▸ Open.
+    /// a new window, exactly like File > Open.
     fn open_image_bytes(&mut self, bytes: Vec<u8>, name: &str, cx: &mut Context<Self>) {
         let options = self.load_options_snapshot();
         match image_doc::from_bytes(&bytes, name, &options) {
@@ -319,15 +325,24 @@ impl G3dataView {
         }
     }
 
-    /// File ▸ Paste Image: read an image from the system clipboard.
+    /// File > Paste Image: read an image from the system clipboard.
     fn do_paste_image(&mut self, cx: &mut Context<Self>) {
         let bytes = clipboard_image(cx.read_from_clipboard());
 
         let Some(bytes) = bytes else {
+            let screenshot_hint = if cfg!(target_os = "macos") {
+                "Control+Shift+Command+4"
+            } else if cfg!(target_os = "windows") {
+                "Win+Shift+S"
+            } else {
+                "your desktop's screenshot shortcut"
+            };
             self.show_error(
-                "The clipboard contains no image. Take a screenshot with your \
-                 system shortcut (macOS: ⌃⇧⌘4), or copy an image from another \
-                 application, then paste it here.",
+                format!(
+                    "The clipboard contains no image. Take a screenshot with \
+                     {screenshot_hint}, or copy an image from another \
+                     application, then paste it here."
+                ),
                 cx,
             );
             return;
@@ -335,7 +350,7 @@ impl G3dataView {
         self.open_image_bytes(bytes, "Pasted image", cx);
     }
 
-    /// File ▸ Capture Screen…: hand the region selection to the desktop, then
+    /// File > Capture Screen...: hand the region selection to the desktop, then
     /// treat the result exactly like a pasted image.
     ///
     /// The subprocess runs on the background executor so the UI stays
@@ -561,18 +576,57 @@ impl G3dataView {
     fn do_open(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let options = self.load_options_snapshot();
         let has_image = self.has_image();
-        let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(SharedString::from("Open Image")),
-        });
+        let use_fallback = crate::file_dialog::prefer_fallback();
+        let rx = if use_fallback {
+            None
+        } else {
+            Some(cx.prompt_for_paths(gpui::PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: true,
+                prompt: Some(SharedString::from("Open Image")),
+            }))
+        };
 
         cx.spawn(async move |this, cx| {
-            let paths = match rx.await {
-                Ok(Ok(Some(paths))) => paths,
-                Ok(Ok(None)) => return,
-                _ => return,
+            let fallback = |cx: &mut gpui::AsyncApp| {
+                cx.background_spawn(async { crate::file_dialog::open_paths("Open Image", true) })
+            };
+
+            let result = match rx {
+                None => fallback(cx).await,
+                Some(rx) => {
+                    let executor = cx.background_executor();
+                    match rx
+                        .with_timeout(crate::file_dialog::PORTAL_TIMEOUT, executor)
+                        .await
+                    {
+                        Ok(Ok(Ok(Some(paths)))) => Ok(Some(paths)),
+                        // The user dismissed the dialog.
+                        Ok(Ok(Ok(None))) => return,
+                        // The platform could not show a dialog at all (on Linux
+                        // this is usually a missing xdg-desktop-portal).
+                        // Reporting it beats a menu entry that looks dead.
+                        Ok(Ok(Err(error))) => {
+                            Err(format!("Could not open the file dialog: {error:#}"))
+                        }
+                        // The dialog was dropped before answering; there is
+                        // nothing to report and no paths to open.
+                        Ok(Err(_)) => return,
+                        // The portal accepted the request but never answered.
+                        // Use zenity/kdialog instead; see `file_dialog`.
+                        Err(_) => fallback(cx).await,
+                    }
+                }
+            };
+
+            let paths = match result {
+                Ok(Some(paths)) => paths,
+                Ok(None) => return,
+                Err(message) => {
+                    let _ = this.update(cx, |this, cx| this.show_error(message, cx));
+                    return;
+                }
             };
 
             let mut paths = paths.into_iter();
@@ -619,12 +673,48 @@ impl G3dataView {
         let directory = self.save_directory();
 
         let values = self.sorted_values();
-        let rx = cx.prompt_for_new_path(&directory, Some("untitled.txt"));
+        let use_fallback = crate::file_dialog::prefer_fallback();
+        let rx = if use_fallback {
+            None
+        } else {
+            Some(cx.prompt_for_new_path(&directory, Some("untitled.txt")))
+        };
+        let fallback_directory = directory.clone();
 
         cx.spawn(async move |this, cx| {
-            let path = match rx.await {
-                Ok(Ok(Some(path))) => path,
-                _ => return,
+            let fallback = |cx: &mut gpui::AsyncApp| {
+                let directory = fallback_directory.clone();
+                cx.background_spawn(async move {
+                    crate::file_dialog::save_path("Save File", &directory, Some("untitled.txt"))
+                })
+            };
+
+            let result = match rx {
+                None => fallback(cx).await,
+                Some(rx) => {
+                    let executor = cx.background_executor();
+                    match rx
+                        .with_timeout(crate::file_dialog::PORTAL_TIMEOUT, executor)
+                        .await
+                    {
+                        Ok(Ok(Ok(Some(path)))) => Ok(Some(path)),
+                        Ok(Ok(Ok(None))) => return,
+                        Ok(Ok(Err(error))) => {
+                            Err(format!("Could not open the save dialog: {error:#}"))
+                        }
+                        Ok(Err(_)) => return,
+                        Err(_) => fallback(cx).await,
+                    }
+                }
+            };
+
+            let path = match result {
+                Ok(Some(path)) => path,
+                Ok(None) => return,
+                Err(message) => {
+                    let _ = this.update(cx, |this, cx| this.show_error(message, cx));
+                    return;
+                }
             };
             // The extension decides the format: `.csv` gets a `x,y` header row,
             // `.npy` a NumPy float64 array of shape (n, 2), everything else the
@@ -736,7 +826,7 @@ impl G3dataView {
     /// An image file was dropped onto the window.
     ///
     /// An empty window loads the file in place; a window that already shows a
-    /// graph opens it in a new window, exactly like File ▸ Open.
+    /// graph opens it in a new window, exactly like File > Open.
     fn accept_dropped_paths(&mut self, paths: &gpui::ExternalPaths, cx: &mut Context<Self>) {
         let Some(path) = paths.paths().iter().find(|path| path.is_file()).cloned() else {
             self.error_message = Some(SharedString::from(
@@ -1312,18 +1402,18 @@ impl G3dataView {
             .border_b_1()
             .border_color(rgb(theme::BORDER))
             .child(menu_button("menu-file", "File", move |menu| {
-                menu.item(PopupMenuItem::new("Open…").action(Box::new(actions::Open)))
+                menu.item(PopupMenuItem::new("Open...").action(Box::new(actions::Open)))
                     .item(PopupMenuItem::new("Paste Image").action(Box::new(actions::PasteImage)))
                     // Still listed where the platform cannot capture: a missing
                     // row would look like the feature was removed rather than
                     // unavailable here.
                     .item(
-                        PopupMenuItem::new("Capture Screen…")
+                        PopupMenuItem::new("Capture Screen...")
                             .action(Box::new(actions::CaptureScreen))
                             .disabled(!capture_supported),
                     )
                     .separator()
-                    .item(PopupMenuItem::new("Save As…").action(Box::new(actions::SaveAs)))
+                    .item(PopupMenuItem::new("Save As...").action(Box::new(actions::SaveAs)))
                     .item(
                         PopupMenuItem::new("Close Image")
                             .action(Box::new(actions::CloseImage))
@@ -1350,12 +1440,12 @@ impl G3dataView {
 
     fn axis_points_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         const BUTTONS: [&str; 4] = [
-            "Set point X₁ on X axis  (Alt+1)",
-            "Set point X₂ on X axis  (Alt+2)",
-            "Set point Y₁ on Y axis  (Alt+3)",
-            "Set point Y₂ on Y axis  (Alt+4)",
+            "Set point X1 on X axis  (Alt+1)",
+            "Set point X2 on X axis  (Alt+2)",
+            "Set point Y1 on Y axis  (Alt+3)",
+            "Set point Y2 on Y axis  (Alt+4)",
         ];
-        const LABELS: [&str; 4] = ["X₁ value : ", "X₂ value : ", "Y₁ value : ", "Y₂ value : "];
+        const LABELS: [&str; 4] = ["X1 value : ", "X2 value : ", "Y1 value : ", "Y2 value : "];
 
         let mut rows: Vec<gpui::AnyElement> = Vec::new();
         for index in 0..4 {
@@ -1465,7 +1555,7 @@ impl G3dataView {
                             Checkbox::new("log-x")
                                 .small()
                                 .checked(self.x_log)
-                                .label("log₁₀ x")
+                                .label("log10 x")
                                 .on_change(cx.listener(|this, checked, _window, cx| {
                                     this.x_log = *checked;
                                     this.apply_log_constraints(cx);
@@ -1475,7 +1565,7 @@ impl G3dataView {
                             Checkbox::new("log-y")
                                 .small()
                                 .checked(self.y_log)
-                                .label("log₁₀ y")
+                                .label("log10 y")
                                 .on_change(cx.listener(|this, checked, _window, cx| {
                                     this.y_log = *checked;
                                     this.apply_log_constraints(cx);
@@ -1658,7 +1748,7 @@ impl G3dataView {
                             .gap_1()
                             .child(
                                 Button::new("save-as-button")
-                                    .label("Save As…")
+                                    .label("Save As...")
                                     .small()
                                     .h(px(23.))
                                     .w(px(112.))
@@ -1704,7 +1794,7 @@ impl G3dataView {
                     )
                     .child(
                         Button::new("zoom-out")
-                            .label("−")
+                            .label("-")
                             .small()
                             .h(px(23.))
                             .px_2()
@@ -2301,10 +2391,19 @@ fn clipboard_image_bytes(item: &gpui::ClipboardItem) -> Option<Vec<u8>> {
 /// or a pasted image). The home directory is a better default than the working
 /// directory, which is `/` when the app is launched from the Finder.
 fn default_save_directory() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
+    // Windows sets USERPROFILE natively; HOME there often comes from a shell
+    // such as Git Bash and can name an MSYS path that no native API resolves.
+    // Unix is the other way around.
+    let candidates = if cfg!(windows) {
+        ["USERPROFILE", "HOME"]
+    } else {
+        ["HOME", "USERPROFILE"]
+    };
+    candidates
+        .iter()
+        .filter_map(std::env::var_os)
         .map(PathBuf::from)
-        .filter(|path| path.is_dir())
+        .find(|path| path.is_dir())
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -2314,11 +2413,11 @@ fn default_save_directory() -> PathBuf {
 /// The capture part is left out where the platform cannot do it, so the hint
 /// never advertises a menu entry that is greyed out anyway.
 fn start_hint() -> String {
-    let open = format!("Use File ▸ Open… ({})", shortcut("O"));
+    let open = format!("Use File > Open... ({})", shortcut("O"));
     let paste = format!("Paste Image ({})", shortcut_shift("V"));
     if screenshot::is_supported() {
         format!(
-            "{open}, {paste} or Capture Screen… ({}), drop a file here, or pass one on the command line.",
+            "{open}, {paste} or Capture Screen... ({}), drop a file here, or pass one on the command line.",
             shortcut_shift("C")
         )
     } else {
@@ -2332,11 +2431,11 @@ fn start_hint() -> String {
 /// PostScript/EPS is only listed when an interpreter was found, which is why a
 /// stock Windows install does not offer it.
 fn format_hint() -> String {
-    let mut formats = String::from("PNG · JPEG · GIF · BMP · TIFF · PDF");
+    let mut formats = String::from("PNG / JPEG / GIF / BMP / TIFF / PDF");
     if vector::can_render_postscript() {
-        formats.push_str(" · PostScript/EPS");
+        formats.push_str(" / PostScript/EPS");
     }
-    formats.push_str(" · SVG");
+    formats.push_str(" / SVG");
     formats
 }
 

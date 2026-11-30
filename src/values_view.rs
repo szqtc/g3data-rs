@@ -25,8 +25,9 @@ use std::path::PathBuf;
 
 use gpui::{
     div, prelude::*, px, rgb, size, AnyWindowHandle, App, Bounds, ClipboardItem, Context, Entity,
-    FocusHandle, FontWeight, IntoElement, ParentElement, Render, SharedString, Styled,
-    Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowId, WindowOptions,
+    FocusHandle, FontWeight, FutureExt as _, IntoElement, ParentElement, Render, SharedString,
+    Styled, Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowId,
+    WindowOptions,
 };
 use gpui_kit::component::{
     alert::Alert,
@@ -423,12 +424,52 @@ impl ValuesView {
     fn do_save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let values = self.values();
         let directory = self.save_directory.clone();
-        let rx = cx.prompt_for_new_path(&directory, Some("untitled.txt"));
+        let use_fallback = crate::file_dialog::prefer_fallback();
+        let rx = if use_fallback {
+            None
+        } else {
+            Some(cx.prompt_for_new_path(&directory, Some("untitled.txt")))
+        };
+        let fallback_directory = directory.clone();
 
         cx.spawn_in(window, async move |this, async_cx| {
-            let path = match rx.await {
-                Ok(Ok(Some(path))) => path,
-                _ => return,
+            let fallback = |cx: &mut gpui::AsyncWindowContext| {
+                let directory = fallback_directory.clone();
+                cx.background_spawn(async move {
+                    crate::file_dialog::save_path("Save File", &directory, Some("untitled.txt"))
+                })
+            };
+
+            let result = match rx {
+                None => fallback(async_cx).await,
+                Some(rx) => {
+                    let executor = async_cx.background_executor();
+                    match rx
+                        .with_timeout(crate::file_dialog::PORTAL_TIMEOUT, executor)
+                        .await
+                    {
+                        Ok(Ok(Ok(Some(path)))) => Ok(Some(path)),
+                        Ok(Ok(Ok(None))) => return,
+                        Ok(Ok(Err(error))) => {
+                            Err(format!("Could not open the save dialog: {error:#}"))
+                        }
+                        Ok(Err(_)) => return,
+                        Err(_) => fallback(async_cx).await,
+                    }
+                }
+            };
+
+            let path = match result {
+                Ok(Some(path)) => path,
+                Ok(None) => return,
+                Err(message) => {
+                    let message: SharedString = message.into();
+                    let _ = this.update(async_cx, |this, cx| {
+                        this.error = Some(message);
+                        cx.notify();
+                    });
+                    return;
+                }
             };
             let bytes = model::encode_export(&path, &values);
             let result = std::fs::write(&path, bytes);
@@ -572,7 +613,7 @@ impl ValuesView {
                     .gap_1()
                     .child(
                         Button::new("values-save-as")
-                            .label("Save As…")
+                            .label("Save As...")
                             .small()
                             .h(px(23.))
                             .w(px(BUTTON_WIDTH))

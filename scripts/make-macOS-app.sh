@@ -7,7 +7,7 @@
 # to the program. A bundle with an Info.plist is launched by LaunchServices
 # directly, so the app just opens its window.
 #
-# Usage: ./scripts/make-app.sh [--debug] [--features <list>]
+# Usage: ./scripts/make-macOS-app.sh [--debug] [--features <list>]
 #
 #   --features gpui-fast   bundle the alternative GPUI engine as
 #                          dist/g3data-rs-gpui-fast.app (a separate bundle name

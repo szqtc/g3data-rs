@@ -73,7 +73,7 @@ fn resize_stability(dir: &Path) {
         cx.update_window(window, |_, window, _| {
             let file = window.find_by_label("File").bounds();
             let axis = window
-                .find_by_label("Set point X₁ on X axis  (Alt+1)")
+                .find_by_label("Set point X1 on X axis  (Alt+1)")
                 .bounds();
             (file.origin, axis.origin)
         })
@@ -122,9 +122,12 @@ fn keyboard_shortcuts(dir: &Path) {
     render(&mut cx, window, dir, "keys-0-start");
 
     cx.update_window(window, |_, window, cx| {
+        // Cmd is the platform modifier on macOS; the other ports bind Ctrl
+        // only, so pressing the same shortcut there means control + shift.
         let keystroke = gpui_kit::Keystroke {
             modifiers: gpui_kit::Modifiers {
-                platform: true,
+                platform: cfg!(target_os = "macos"),
+                control: !cfg!(target_os = "macos"),
                 shift: true,
                 ..Default::default()
             },
@@ -223,11 +226,15 @@ fn values_window(dir: &Path) {
     // the viewport's top-left corner (image space starts around (224, 186)), so
     // every click below must stay inside that rectangle to be mapped onto the
     // image; a click outside it is silently ignored.
+    // The two X-axis points share a row and the two Y-axis points share a
+    // column: perpendicular axes. Placing the Y points on one row instead
+    // makes the transform degenerate, and every reading comes out as
+    // -nan/-inf, which is what the finite-values check below catches.
     let placements = [
-        ("Set point X₁ on X axis  (Alt+1)", 300., 240.),
-        ("Set point X₂ on X axis  (Alt+2)", 840., 240.),
-        ("Set point Y₁ on Y axis  (Alt+3)", 300., 520.),
-        ("Set point Y₂ on Y axis  (Alt+4)", 700., 520.),
+        ("Set point X1 on X axis  (Alt+1)", 300., 240.),
+        ("Set point X2 on X axis  (Alt+2)", 840., 240.),
+        ("Set point Y1 on Y axis  (Alt+3)", 300., 520.),
+        ("Set point Y2 on Y axis  (Alt+4)", 300., 300.),
     ];
     for (label, x, y) in placements {
         click_label(&mut cx, window, label);

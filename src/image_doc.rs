@@ -29,9 +29,10 @@ pub struct ImageDoc {
 /// Decode an image from disk, applying the `--width` / `--height` / `--scale`
 /// options the same way `g3data_image_insert()` did.
 ///
-/// PDF, PostScript/EPS and SVG files are first rasterised by an external
-/// converter (see [`vector`]); the temporary PNG it produces lives only until
-/// the page has been decoded into memory. For those, `--scale` asks for that
+/// PDF, PostScript/EPS and SVG files are first rasterised by [`vector`] — in
+/// process for PDF/SVG, through an external converter for PostScript/EPS or as
+/// a fallback; the temporary PNG it produces lives only until the page has
+/// been decoded into memory. For those, `--scale` asks for that
 /// many times more pixels from the renderer instead of stretching the bitmap
 /// afterwards, which is what keeps a zoomed-in page sharp.
 pub fn load(path: &Path, options: &LoadOptions) -> Result<ImageDoc, String> {
