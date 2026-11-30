@@ -444,10 +444,11 @@ impl ValuesView {
                 None => fallback(async_cx).await,
                 Some(rx) => {
                     let executor = async_cx.background_executor();
-                    match rx
-                        .with_timeout(crate::file_dialog::PORTAL_TIMEOUT, executor)
-                        .await
-                    {
+                    let answer = match crate::file_dialog::portal_timeout() {
+                        Some(limit) => rx.with_timeout(limit, executor).await,
+                        None => Ok(rx.await),
+                    };
+                    match answer {
                         Ok(Ok(Ok(Some(path)))) => Ok(Some(path)),
                         Ok(Ok(Ok(None))) => return,
                         Ok(Ok(Err(error))) => {

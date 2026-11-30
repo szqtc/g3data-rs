@@ -12,13 +12,13 @@
 
 | 平台 | 构建 | 自动测试 | 界面 / 运行 |
 | --- | --- | --- | --- |
-| macOS | ✅ 零本项目警告 | ✅ 51/51 + 离屏快照（当前 53 未复跑） | ✅ `.app` 可启动；PNG/JPEG/PDF/SVG/EPS 正常；颜色正确 |
+| macOS | ✅ 零本项目警告 | ✅ 53/53 + 离屏快照（2026-11-30 复跑） | ✅ `.app` 可启动；PNG/JPEG/PDF/SVG/EPS 正常；颜色正确；Open/Save、剪贴板图片实机确认 |
 | Linux / X11 | ✅ 零警告 | ✅ 53/53 + 离屏快照 | ✅ 真实窗口，五种格式正常；菜单为 `Ctrl+…`；X11 剪贴板图片、zenity 回退、ASCII 字体验证通过 |
 | Windows 11 | ✅ 零警告（历史） | ✅ 49/49（历史；当前 53 未复测） | ✅ GUI 子系统；PDF/SVG 进程内渲染；`CF_DIB` 粘贴可用；无框选截图 |
 
 - Linux Wayland、真实 GNOME/KDE 桌面尚未实测；逐平台待补测项见 §4.3。
 - 可选引擎 `gpui-fast`：macOS 与 Linux X11 的单元测试、全部快照断言均通过，35 张快照与默认
-  引擎逐字节相同；Windows 未测。
+  引擎逐字节相同（macOS 本轮按新代码复跑）；Windows 未测。
 - 本机 Linux X11 还验证了 P1-7（X11 剪贴板图片）与 P2-3（ASCII 文案/极简字体）；Wayland、
   截图、F11/滚轮/拖放、原生 portal、高 DPI 仍待真实桌面复测。
 
@@ -159,8 +159,9 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 | SVG `<text>` 使用系统字体 | 单测 `svg_text_is_drawn_with_system_fonts`；打开带刻度文字的 SVG，字形不能为空 |
 | 图片通道为 BGRA | 单测检查红像素以 `00 00 ff` 到达渲染器；实机 PDF/SVG 的红绿蓝不能互换 |
 | 文件对话框失败不再静默 | 无 portal 的环境点 Open / Save As（含 Values 窗），必须弹错误；用户取消时静默。代码在 `window_view.rs` `do_open` / `do_save_as` 与 `values_view.rs` `do_save_as` |
+| 原生对话框不设超时 | macOS/Windows 打开 Open/Save 后**停留 10 s 再选文件**，必须正常返回，不能弹 “native file dialog did not respond”；只有 Linux 走 `file_dialog::portal_timeout()`（5 s → zenity/kdialog）。三个调用点见上一行 |
 | 空 `DBUS_SESSION_BUS_ADDRESS` | 单测 `a_blank_dbus_session_address_is_treated_as_unset`；在 `DBUS_SESSION_BUS_ADDRESS=` 的终端里启动，Open 应正常打开对话框而不是地址错误 |
-| 无桌面会话的 Open / Save | `XDG_CURRENT_DESKTOP` 未设置时按 `Ctrl+O` 应直接弹 zenity/kdialog；本机在 Xephyr 下用 zenity 选中文件并成功载入。`G3DATA_FILE_DIALOG=portal` 可强制 portal |
+| 无桌面会话的 Open / Save | `XDG_CURRENT_DESKTOP` 未设置时按 `Ctrl+O` 应直接弹 zenity/kdialog；本机在 Xephyr 下用 zenity 选中文件并成功载入。`G3DATA_FILE_DIALOG=portal` 可强制 portal。`portal_timeout()` 重构后应再点一次确认回退仍生效 |
 | X11 剪贴板图片 | 用自建 `image/png` selection owner 放一张图，`Ctrl+Shift+V` 应载入 `Pasted image`；本机已验证 |
 | 极简字体 UI | 用 fontconfig 只暴露缺少 `₁`/`▸` 的字体族，窗口文案仍应完整显示（`X1` / `log10` / `>`）；本机已用 Liberation 字形伪造 `DejaVu Sans` 验证 |
 | 加速键按平台绑定 | Linux/Windows File 菜单显示 `Ctrl+O` / `Ctrl+Shift+V` / `Ctrl+Shift+S`；macOS 显示 `⌘`；不应出现 `Win+…` |
@@ -176,24 +177,25 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 > Linux X11 本轮已验：53/53、五种格式、菜单 `Ctrl`、文件对话框 zenity 回退、X11 剪贴板图片、
 > ASCII 极简字体 UI。下表是 macOS / Linux Wayland / Windows 上**不能假设随之成立**的检查点。
 
-**macOS（最后实测 51/51，早于本轮 ASCII 文案与两项新增单测）**
+**macOS（2026-11-30 晚按 Linux 改动复跑：53/53 + 快照全过）**
 
 | 检查点 | 状态 | 怎么查 |
 | --- | --- | --- |
-| 当前 53 项 + 快照 | ⏳ 待复跑 | `cargo test -r --lib`；`G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test -r --test snapshot`。重点看新标签 `X1` / `log10` / `>` 和 Values 控件 |
-| 原生 Open / Save As | ⏳ | 点两处确认仍是 NSOpenPanel/NSSavePanel；`src/file_dialog.rs` 在 macOS 只是兜底桩，不应改变原生行为 |
-| 剪贴板图片 / 文本 | ⏳ | Preview、浏览器复制图片后 `Ctrl+Shift+V`；同时确认“无图片”提示使用 macOS 文案 |
-| Capture Screen | ⏳ | 菜单可用、显示 `⇧⌘C`；有/无屏幕录制权限各走一次 |
-| P1-4 / P1-5 | ⏳ | 快速拖拽窗口边缘：标题栏不丢、内容中间帧不拉伸；全屏进出后标题栏恢复 |
-| 打包 | ⏳ | `./scripts/make-macOS-app.sh`（新文件名）；最小 `PATH` 启动；`--features gpui-fast` 的独立 bundle |
-| 可选引擎 | ⏳ | `cargo test -r --features gpui-fast --lib` 与同一套快照 |
+| 当前 53 项 + 快照 | ✅ | `cargo test --lib` 53/53；快照六组场景全过，`X1` / `log10` / `>`、Values 控件排版正常 |
+| 原生 Open / Save As | ✅ | 实机确认正常（2026-11-30）。本轮修掉一个回归：`PORTAL_TIMEOUT`（5 s）原先无条件套在 `prompt_for_paths` / `prompt_for_new_path` 上，macOS 用户挑文件超过 5 s 就会被判超时、走 macOS 桩报 “native file dialog did not respond”；现在 `file_dialog::portal_timeout()` 只在 Linux 返回 `Some(5 s)` |
+| Open 首次冷启动 | ✅ 已测量，非本项目代码 | 新进程第一次构造 `NSOpenPanel` 519–569 ms（第二次 130 ms），面板可见再 +60–190 ms；`NSSavePanel` 冷启动 690 ms。首次点 Open 的“卡一下”就是主线程在构造面板，第二次明显更快；要消除只能在启动后预热面板（需 macOS 专属 `unsafe` FFI），当前不做 |
+| 剪贴板图片 / 文本 | ✅ | 实机确认：Preview / 浏览器复制图片后 `⌘⇧V` 能载入；无图提示使用 macOS 文案（`Control+Shift+Command+4`） |
+| Capture Screen | 🟡 | 菜单项与 `⇧⌘C` 提示已在快照中确认；有/无屏幕录制权限的实际框选未跑 |
+| P1-4 / P1-5 | ⏳ | 依赖肉眼：快速拖拽窗口边缘看标题栏与中间帧；本轮未做 |
+| 打包 | ✅ | `./scripts/make-MacOS-app.sh` 产出 27.98 MB bundle；最小 `PATH` 打开 PDF/SVG 正常；`--features gpui-fast` 的独立 bundle 也能起；`open -n` 走 LaunchServices 正常 |
+| 可选引擎 | ✅ | `cargo test -r --features gpui-fast --lib` 53/53；35 张快照与默认引擎逐字节相同 |
 
 **Linux Wayland（本机没有 Wayland 会话）**
 
 | 检查点 | 状态 | 怎么查 |
 | --- | --- | --- |
 | 剪贴板图片（P1-7） | ⏳ | `wl-copy < tests/example_figure.png` 后 `Ctrl+Shift+V`；X11 已通过，Wayland flavor 未测 |
-| 原生 portal Open / Save | ⏳ | 在 GNOME/KDE 的 Wayland 会话点 Open/Save；`XDG_CURRENT_DESKTOP` 有值时程序优先 portal，取消不应弹错 |
+| 原生 portal Open / Save | ⏳ | 在 GNOME/KDE 的 Wayland 会话点 Open/Save；`XDG_CURRENT_DESKTOP` 有值时程序优先 portal，取消不应弹错；portal 卡住时应在 5 s 后回退 zenity/kdialog，而不是一直没反应 |
 | 截图（P1-2/P1-3） | ⏳ | `grim`+`slurp` / `flameshot` / `spectacle` 各试一款；框选、取消、截图后窗口回前台 |
 | F11 / Ctrl+滚轮 / 拖放（P2-6） | ⏳ | 全屏受 compositor 控制；滚轮应触发 XInput2 scroll；拖放走 Wayland DnD |
 | 分数缩放（P2-5） | ⏳ | 125%/150% 下检查图像、标记、准星和矢量重渲染 |
@@ -206,7 +208,7 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 | --- | --- | --- |
 | 当前 53 项 / 构建 | ⏳ | `cargo test -r`、`cargo build -r` 零警告；新增的 DBus/Ghostscript 命名单测应同时通过 |
 | 菜单加速键 | ⏳ | File 菜单应是 `Ctrl+O` / `Ctrl+Shift+V` / `Ctrl+Shift+S`，不能出现 `Win+…` |
-| 原生文件对话框 / 默认目录 | ⏳ | Open/Save As；无源文件时 Save As 应落在 `USERPROFILE` |
+| 原生文件对话框 / 默认目录 | ⏳ | Open/Save As；**在选择框里停留超过 5 s 再选文件**（不能被超时打断）；无源文件时 Save As 应落在 `USERPROFILE` |
 | 剪贴板截图 | ⏳ | `Win+Shift+S` 后 `Ctrl+Shift+V`，确认 `CF_DIB` 路径 |
 | EPS / Ghostscript | ⏳ | 装 Ghostscript 后打开 EPS；查找应命中 `gswin64c.exe` / `gswin32c.exe` |
 | P2-4 / P2-5 / P2-6 | ⏳ | 中文用户名/带空格路径；125%/150% 缩放；F11、Ctrl+滚轮、拖放 |
@@ -220,6 +222,9 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 - `src/file_dialog.rs` 的 zenity/kdialog 逻辑只在 Linux 生效；macOS/Windows 使用桩，回归时
   不应出现“文件对话框未响应”的兜底错误。
 - 新脚本名是 `scripts/make-macOS-app.sh`；旧文档/脚本里的 `make-app.sh` 已全部替换。
+- **原生文件对话框不能套 5 s 超时**：`PORTAL_TIMEOUT` 只对 Linux 的 XDG portal 有意义。macOS/
+  Windows 的面板在用户作答前一直挂着，超时会把正常操作误判成“对话框没响应”。统一走
+  `file_dialog::portal_timeout()`（Linux 返回 `Some(5 s)`，其它平台 `None`）。
 
 ### 4.4 打包
 
@@ -267,6 +272,7 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 - **极简字体**：界面字形已 ASCII 化；系统若没有任何 GPUI fallback 字体（例如只有 Liberation
   Sans）仍会启动 panic，属上游 `text_system` 行为，未 bundle 字体（P2-3）。
 - **Windows**：当前 53 项、`gpui-fast`、P2-4/P2-5/P2-6、P2-2 打包均未复测。
-- **macOS**：本轮 ASCII 文案与新增单测后的 53 项/快照未复跑；完整框选截图（屏幕录制权限后的
-  正向路径）与浏览器/Preview 复制图片未测。
+- **macOS**：53 项/快照已复跑；Open/Save、剪贴板图片已实机确认；仍未测完整框选截图
+  （屏幕录制权限后的正向路径）与 P1-4/P1-5 的肉眼检查。首次 Open 的冷启动已测量并归因
+  AppKit 的一次性面板构造成本。
 - P1-4/P1-5 依赖上游修复；P1-2/P1-3 依赖真实桌面环境复现。

@@ -13,6 +13,7 @@
 //! the same sessions where the portal backend cannot start.
 
 /// How long to wait for the XDG portal before using a subprocess dialog.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const PORTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[cfg(target_os = "linux")]
@@ -193,6 +194,24 @@ pub fn prefer_fallback() -> bool {
     let desktop_session =
         std::env::var_os("XDG_CURRENT_DESKTOP").is_some_and(|desktop| !desktop.is_empty());
     !desktop_session && (linux::tool_available("zenity") || linux::tool_available("kdialog"))
+}
+
+/// How long the platform dialog may take before the helper subprocess takes
+/// over.
+///
+/// Only the Linux portal can leave a request unanswered forever. The native
+/// macOS and Windows panels resolve when the user answers them, however long
+/// that takes, so timing them out would show "the native file dialog did not
+/// respond" while the panel is still open.
+pub fn portal_timeout() -> Option<std::time::Duration> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(PORTAL_TIMEOUT)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
 }
 
 /// Open one or more files. `Ok(None)` means the user cancelled.
