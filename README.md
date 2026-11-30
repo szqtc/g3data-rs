@@ -1,0 +1,466 @@
+# g3data-rs (GPUI 重写版)
+
+`g3data-rs` 是一个从图形（曲线图、散点图等）中提取数值的工具：打开一张图片，用四个控制点
+标定 X/Y 轴的刻度，然后逐个点击数据点，程序就会按双线性插值换算出每个点的数值并导出。
+
+除了 PNG/JPEG 等位图，它也可以直接打开 **PDF、PostScript/EPS、SVG** 这类矢量文档：PDF 与
+SVG 在进程内光栅化（不需要额外安装），PostScript/EPS 交给 Ghostscript；第一页渲染成位图后
+再照常标定、取点（见下文「矢量图」）。
+
+图像不一定要来自文件：也可以粘贴剪贴板里的图片，或调用系统截图工具框选一块屏幕区域，
+直接开始抠点。
+
+本目录是用 Rust + [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) 对原始
+GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和输出格式都与原版保持一致，
+同时可以在 macOS 与 Linux 上运行。GPUI 与组件库通过
+[GPUI Kit](https://gpui-kit.com)（`gpui-kit`）引入：一个依赖同时锁定 `gpui`、
+`gpui_platform`、`gpui-base` 与 `gpui-component` 的版本，避免它们彼此错位。
+
+- 原版 g3data：作者 J. Frantz、P. Novak，主页 <https://github.com/pn2200/g3data>
+- 本软件 g3data-rs：作者 Whale-chan、Z.-Q. Shen，版本 0.2.0
+
+## 构建
+
+```sh
+cd g3data-gpui-kit
+cargo build --release      # 产物：target/release/g3data-rs
+cargo test                 # 数值逻辑的单元测试（离屏快照默认跳过）
+```
+
+### macOS：生成可以双击的 .app
+
+**不要直接双击 `target/release/g3data-rs`**：那是一个 Unix 可执行文件，Finder 会把它交给
+Terminal.app，于是在程序窗口旁边多出一个命令行窗口。用下面的脚本打包成真正的应用包，
+双击 `g3data-rs.app` 就只会打开程序窗口：
+
+```sh
+./scripts/make-app.sh      # 生成 dist/g3data-rs.app
+open dist/g3data-rs.app    # 或者直接在 Finder 里双击
+```
+
+脚本会把 release 二进制、`Info.plist`（应用名 `g3data-rs`、图标、从 `Cargo.toml` 读取的
+版本号）和 `assets/g3data.icns` 一起放进 `Contents/`，并刷新 Launch Services 缓存。
+图标可以由 `scripts/make-icon.swift` 重新生成。
+
+从 Windows/WSL 拷回来的工作副本常常丢掉脚本的可执行位，此时会报
+`permission denied: ./scripts/make-app.sh`，`chmod +x scripts/*.sh` 即可（仓库里的 git 记录
+本身是带可执行位的）。
+
+编译前需要注意两点：
+
+- 需要 Xcode 命令行工具。仓库内的 `.cargo/config.toml` 已经为 gpui 的 bindgen 步骤指定了 SDK
+  （`BINDGEN_EXTRA_CLANG_ARGS=-isysroot …`），否则会报
+  `'dispatch/dispatch.h' file not found`。如果 SDK 不在默认位置：
+
+  ```sh
+  export BINDGEN_EXTRA_CLANG_ARGS="-isysroot $(xcrun --show-sdk-path)"
+  ```
+
+- gpui 默认在编译期用 `metal` 编译着色器；`gpui-kit` 的 `gpui_platform` 依赖已经启用了
+  `runtime_shaders`，改为运行时编译着色器，因此只装 Xcode 命令行工具（没有完整 Xcode 与
+  Metal Toolchain）也能构建。
+
+### Linux
+
+需要 Rust 工具链、`pkg-config`、clang，以及 gpui 的图形依赖（不同发行版包名略有差异）：
+
+```sh
+# Debian / Ubuntu
+sudo apt install build-essential pkg-config clang libclang-dev \
+    libssl-dev libzstd-dev \
+    libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+    libx11-xcb-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev \
+    libglib2.0-dev libvulkan1 mesa-vulkan-drivers
+
+# Fedora
+sudo dnf install gcc-c++ pkgconf clang clang-devel openssl-devel libzstd-devel \
+    libxkbcommon-devel wayland-devel libxcb-devel fontconfig-devel freetype-devel \
+    glib2-devel vulkan-loader mesa-vulkan-drivers
+```
+
+打开/保存对话框通过 XDG Desktop Portal（`xdg-desktop-portal` + 桌面环境的 backend）实现，
+主流桌面环境默认已安装；纯 X11 无 portal 的极简环境里对话框可能不可用，此时可直接用命令行
+把文件作为参数传入，或把图片拖进窗口。
+
+`File ▸ Capture Screen…` 会按下面的顺序探测桌面自带的区域截图工具（它们多数正是
+Screenshot portal 的前端），找到哪个用哪个：
+
+```
+gnome-screenshot → spectacle → flameshot → grim + slurp → scrot → maim
+```
+
+没装任何一款时会提示改用系统截图快捷键 + `File ▸ Paste Image`。截图写入临时 PNG，
+读入内存后立刻删除；截图前本窗口会最小化让开画面，结束后再恢复。
+
+Windows 没有可用的框选截图链路，所以 `File ▸ Capture Screen…` 在菜单里是**灰色**的、
+快捷键也不绑定；用 `Win+Shift+S` 截图后 `Ctrl+Shift+V` 粘贴即可。空窗口里的那句提示同样
+不会提到这一项。
+
+## 图标与桌面集成
+
+三个平台显示的是同一幅图，只是格式不同：macOS 用 `assets/g3data.icns`，Windows 用
+`assets/g3data.ico`，Linux 用 `assets/icons/hicolor/` 下的 PNG。后两者是从 `.icns` 里的
+1024×1024 图像重新采样出来的，改了图就跑一遍：
+
+```sh
+./scripts/make-platform-icons.sh           # 需要 ImageMagick 7；解 .icns 还要 macOS 的 iconutil
+./scripts/make-platform-icons.sh icon.png  # 在 Windows / Linux 上改用一张 1024×1024 PNG
+```
+
+| 文件 | 用途 |
+| --- | --- |
+| `assets/g3data.ico` | Windows 图标：16/24/32/48/64/128/256 七个尺寸，256 是 PNG 条目，其余是带 AND 掩码的 32 位 DIB |
+| `assets/icons/hicolor/<N>x<N>/apps/g3data-rs.png` | freedesktop 图标主题，16…512 |
+| `assets/g3data-rs.desktop` | 应用菜单项：`Icon=g3data-rs`、`Exec=g3data-rs %f`、`StartupWMClass=g3data-rs` |
+
+### Windows：让 .exe 带上图标
+
+资源管理器、任务栏和 Alt+Tab 读的是可执行文件里**嵌进去**的资源，光把 `.ico` 放在旁边不够。
+两条路：
+
+- 用 Inno Setup / NSIS 之类打包时直接引用 `assets/g3data.ico`（安装包的快捷方式图标）。
+- 想让 `g3data-rs.exe` 本身带图标，在 `build.rs` 里编译资源。项目默认**不**做这件事：它会给
+  macOS/Linux 的 `cargo build` 增加一个只在 Windows 上才用得上的构建依赖，出问题也更难查。
+  需要时自行添加：
+
+  ```rust
+  // build.rs
+  fn main() {
+      if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+          let mut res = winresource::WindowsResource::new();
+          res.set_icon("assets/g3data.ico");
+          res.compile().expect("compile Windows resources");
+      }
+  }
+  ```
+
+  ```toml
+  [target.'cfg(windows)'.build-dependencies]
+  winresource = "0.1"
+  ```
+
+  注意用 `CARGO_CFG_TARGET_OS` 判断而不是 `#[cfg(windows)]`：`build.rs` 是给**宿主机**编译的，
+  `#[cfg(windows)]` 在 Linux 上交叉编译 Windows 目标时不会成立。
+
+### Linux：装图标与 .desktop
+
+```sh
+install -Dm755 target/release/g3data-rs ~/.local/bin/g3data-rs   # 保证在 PATH 里
+for s in 16 24 32 48 64 128 256 512; do
+    install -Dm644 "assets/icons/hicolor/${s}x${s}/apps/g3data-rs.png" \
+        "$HOME/.local/share/icons/hicolor/${s}x${s}/apps/g3data-rs.png"
+done
+install -Dm644 assets/g3data-rs.desktop "$HOME/.local/share/applications/g3data-rs.desktop"
+gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+```
+
+系统级安装把 `~/.local` 换成 `/usr/local`（配合 `sudo`）。窗口的 `app_id` 就是 `g3data-rs`
+（`src/main.rs` 的 `WindowOptions`），和 `.desktop` 的 `StartupWMClass`、文件名一致，任务栏和
+Alt+Tab 才会用这张图标而不是通用齿轮。装完图标不生效时注销重登一次，让桌面重新扫图标主题。
+
+## 矢量图（PDF / PostScript / EPS / SVG）
+
+GPUI 只能绘制位图，所以矢量文档需要先光栅化。**PDF 与 SVG 在进程内渲染**，不需要安装任何东西，
+Windows 上开箱可用：
+
+| 格式 | 渲染方式 | 外部依赖 |
+| --- | --- | --- |
+| PDF | 内建 `hayro`（纯 Rust PDF 光栅器），第一页、白底 | 无 |
+| SVG | 内建 `resvg` / `usvg` | 无 |
+| PS / EPS | 依次尝试 `gs` → `magick` / `convert` → `sips` | 需要 `ghostscript` 或 `imagemagick` |
+
+内建渲染失败时（文件损坏、用了不支持的 PDF 特性）才会退回到下面这张外部转换器表，用第一个成功的：
+
+| 格式 | 依次尝试 |
+| --- | --- |
+| PDF | `pdftocairo` → `pdftoppm` → `mutool` → `gs` → `sips` |
+| PS / EPS | `gs` → `magick` / `convert` → `sips` |
+| SVG | `rsvg-convert` → `magick` / `convert` → `inkscape` |
+
+EPS/PS 之所以只能靠外部工具：PostScript 是图灵完备语言，目前没有可用的纯 Rust 解释器。
+
+```sh
+# 只有需要打开 EPS/PS 时才需要
+brew install ghostscript          # macOS
+sudo apt install ghostscript      # Debian / Ubuntu
+sudo dnf install ghostscript      # Fedora
+```
+
+Windows 上装完 Ghostscript 不用手动配 `PATH`：程序会在 `%ProgramFiles%\gs\*\bin` 里找
+`gswin64c.exe`，也会自动补 `.exe` 后缀。空窗口底部列出的支持格式是**按实际能力**生成的：
+没有找到 PostScript 解释器时（全新 Windows 就是这种情况）不会显示 `PostScript/EPS`。
+
+细节：
+
+- 起手渲染 **150 dpi**（屏幕级）：A4 页面约 1240×1754 像素，解码成 RGBA 约 8.7 MB，
+  打开快、内存占用低。
+- **清晰度靠“按需重渲染”，不靠起手堆分辨率**：一个图像像素被拉伸到超过一个物理像素时
+  （放大，或者图本身比窗口还小），矢量页就在后台按当前需要重新渲染，约几百毫秒后换上更清晰
+  的版本，画面大小和标定点都不动。上限是 64 百万像素 / 单边 12000 像素 / 1600 dpi —— A4
+  大约能到 1000 dpi，再多就要占几百 MB 内存。命令行 `-s 2` 在打开时按倍数提高渲染
+  分辨率；平时直接用 View zoom 放大，程序会自动补上对应分辨率。
+- **只渲染第一页**：g3data 一次只处理一张图，原版也没有多页的概念。多页 PDF 请先拆分。
+- PDF 按页面尺寸渲染（用户空间 72 dpi，所以请求的 dpi 直接变成缩放倍数）。
+- SVG 没有页面物理尺寸，按 **8 英寸宽**折算像素（150 dpi 即 1200 px），所以和 PDF 一样
+  能随缩放补分辨率。
+- SVG 里的 `<text>` 用**本机系统字体**排版：`usvg` 的字体库默认是空的，程序在第一次渲染时
+  扫描一次系统字体（之后复用），所以坐标轴刻度和图例文字不会丢；某个字体不存在时按 SVG 的
+  通用族名（serif / sans-serif）回退。
+- `sips` 是 macOS 自带的**最后兜底**，只能按页面自身的 72 dpi 出图（A4 约 595×842），
+  精度偏低。它只对 EPS/PS 生效，而且某个转换器**已安装却渲染失败**时不会偷偷降质到 `sips`，
+  而是直接报错，免得给用户一张糊图还看不出原因。
+- **从 Finder 双击 `.app` 启动**时，进程继承的 `PATH` 通常只有 `/usr/bin:/bin` 一类，
+  不含 Homebrew 的 `/opt/homebrew/bin`，Ghostscript / ImageMagick 会被误判成"没装"，
+  于是静默退化到 `sips`。程序因此会额外在常见安装前缀（Apple Silicon / Intel Homebrew、
+  MacPorts、Linuxbrew）里查找转换器，双击启动和终端启动看到的是同一套工具。
+- 出错时会区分两种情况：**内建渲染失败且一个外部转换器都没装** → 提示该装哪个；
+  **装了但渲染失败**（文件损坏、用了转换器不支持的特性）→ 提示文件可能有问题。
+- 中转用的 PNG 写在系统临时目录，解码进内存后立即删除，不留残留文件。
+
+## 运行
+
+```sh
+g3data-rs [OPTIONS] [FILE]...
+```
+
+命令行选项与原版基本一致（`-e` 已移除，见下文）：
+
+| 选项 | 说明 |
+| --- | --- |
+| `-w`, `--width <W>` | 图像最大宽度，超出的图像按此缩放 |
+| `-h`, `--height <H>` | 图像最大高度（注意：`-h` 在这里是高度，不是帮助） |
+| `-s`, `--scale <S>` | 按比例缩放图像 |
+| `--lgx` / `--lgy` | X / Y 轴使用以 10 为底的对数刻度（旧名 `--lnx` / `--lny` 仍作别名可用） |
+| `--x0 --x1 --y0 --y1` | 预设控制点的数值（仍需在图上点出位置） |
+
+## 操作方式
+
+菜单：File（Open `Ctrl/Cmd+O`、Paste Image `Ctrl/Cmd+Shift+V`、
+Capture Screen… `Ctrl/Cmd+Shift+C`、Save As `Ctrl/Cmd+Shift+S`、Close Image、
+Close `Ctrl/Cmd+W`）、
+View（Zoom in `Ctrl/Cmd++`、Zoom out `Ctrl/Cmd+-`、Fit to window `Ctrl/Cmd+0`、
+Full Screen `F11`）、Help（About）。三个左栏面板常驻，没有隐藏开关。
+
+| 操作 | 效果 |
+| --- | --- |
+| 左键点图 | 记录一个数据点（或放下待定的控制点） |
+| 中键点图 | 依次放置 X₁、X₂ 控制点 |
+| 右键点图 | 依次放置 Y₁、Y₂ 控制点 |
+| `Alt+1 … Alt+4` | 待定要放置的控制点 |
+| 把图片或矢量文档拖进窗口 | 空窗口直接打开该文件；已有图像时新开一个窗口 |
+| `Ctrl/Cmd+Shift+V` / File ▸ Paste Image | 把剪贴板里的图片作为新图像打开 |
+| `Ctrl/Cmd+Shift+C` / File ▸ Capture Screen… | 调系统截图工具框选屏幕，松开鼠标后直接开始抠点 |
+| 滚轮 / 方向键 / `PageUp`、`PageDown` / `Home` | 滚动图像 |
+| `Ctrl/Cmd` + 滚轮 | 以光标为中心放大 / 缩小（1 % – 800 %） |
+| `Ctrl/Cmd` + `+` / `-` / `0` | 放大 / 缩小 / 回到“整张图可见” |
+| 拖动滚动条 | 滚动图像；点击滚动条空白处翻页 |
+
+左栏依次是：Remove 按钮、Zoom area（跟随光标放大 4 倍，中心有一道半透明十字准线，
+横竖贯穿整个取景框，交点就是光标所指的那个像素）、**Sort output points**（决定导出的
+数据点按哪个轴排序，三个短选项 `None` / `By X` / `By Y` 排在同一行；下面的 `View` 把已抠出
+的点列成表格（见下），`Save As…` 按钮点一下即可导出，与 `File > Save As…` 完全等价）、
+View zoom。右上是 Axis points 与 Processing information，后者在 Number of points 下方有
+`log₁₀ x` / `log₁₀ y` 两个复选框，勾选后该轴按以 10 为底的对数刻度换算（命令行对应
+`--lgx` / `--lgy`）。
+
+几点使用细节：
+
+- **对数轴以 10 为底**：`log₁₀ x` / `log₁₀ y` 复选框（命令行 `--lgx` / `--lgy`，旧名
+  `--lnx` / `--lny` 仍作别名兼容）把该轴按常用对数换算。插值时底数会在正反变换中抵消
+  （`v = v₁·(v₂/v₁)^t`），因此数值与原版 C 的 `log()`/`exp()` 完全一致；统一写成 `log10`
+  只是为了让界面标注、选项名和实现不再互相矛盾（`ln` 容易被误读成自然对数）。
+- **不从文件开始也能抠点**：`File ▸ Paste Image`（`Ctrl/Cmd+Shift+V`）直接读剪贴板里的图片；
+  `File ▸ Capture Screen…`（`Ctrl/Cmd+Shift+C`）先让本窗口让开，再交给系统截图工具框选，
+  松开鼠标后立刻把选区载入。空窗口就地显示，已有图像时新开一个窗口，与 File ▸ Open 一致。
+  这类图像没有源文件：标题显示 `Pasted image` 或 `Screenshot`，放大时不会触发矢量页的重新
+  渲染（截图本身就是位图），`Save As` 的默认目录回退到用户主目录。macOS 用
+  `/usr/sbin/screencapture -i -s -c -x`（只允许框选、送剪贴板、静音），若被系统拦截需在
+  「系统设置 ▸ 隐私与安全性 ▸ 屏幕录制」里授权；Linux 见上文的工具探测列表。取消框选会
+  安静地回到原窗口，不弹错误。Windows 上 `Win+Shift+S` 截的图能直接粘：框架自带的剪贴板
+  只认 PNG/GIF/JFIF/SVG，Windows 截图工具发布的却是 `CF_DIB`，所以程序会自己再读一次
+  `CF_DIB`/`CF_DIBV5`（见 `src/clipboard_image.rs`）并转成 PNG。一个已知限制：macOS 的
+  剪贴板同时含文本和图片时（例如从网页直接复制图片），框架只会读到文本，`Paste Image`
+  会提示没有图片；改用系统截图，或把图片存成文件后 `Open…` 即可。
+- **File ▸ Close Image 只关图片、不关窗口**：当前图像、四个控制点、已取的数据点和读数会一并
+  清空，窗口回到刚启动时的 "No image loaded" 状态，标题变成 `g3data-rs - no file`。之后再用
+  File ▸ Open 会在**同一个窗口**打开新图（而不是另开一个窗口），拖入文件也一样。
+  `File ▸ Close`（`Ctrl/Cmd+W`）仍然是关闭整个窗口。
+- **图像会自动适应窗口**：打开（或拖入）图片时按窗口大小等比缩小，整张图一眼可见；比窗口还
+  小的图保持 1:1 不放大。之后可随时用 `Ctrl/Cmd`+滚轮或 `+`/`-` 放大，`0` 回到适应窗口。
+- **View zoom 里的 100 % 就是“整张图刚好铺满窗口”**，不是原始像素的 1:1。以它为基准，数字在
+  重新渲染分辨率时不会跳变——看到的一直是同一个大小。左栏底下有 `−`、`+`、`Fit` 按钮。
+- **矢量图放大后会自动变清楚**：一个图像像素被拉伸到超过一个屏幕物理像素时（Retina 上大致是
+  放大到 100 % 以上），程序会在后台把 PDF/EPS/SVG 重新渲染成更高分辨率，再替换掉内存里的
+  位图；坐标和控制点按比例跟着换算，画面位置不动。
+- **控制点数值可以直接输入**：点「Set point X₁ on X axis」再到图上点完位置后，X₁ value 输入框
+  会自动获得焦点并全选，直接敲数字即可覆盖；输入时框内会显示文本光标（插入符）。
+- **Processing information 会按需切换科学计数法**：日常量级沿用原版的 `%.5f`
+  （`12.34568`），数值小于 `1e-4` 或大于等于 `1e6` 时改用科学计数法，避免出现 `0.00000`
+  或一长串零：`1e-6`、`2.3456e7`、`1.3e-32`。尾数最多 5 位小数并去掉多余的 0。
+- **透明背景会自动铺白**：带 alpha 的 PNG/GIF 等先与白色合成再显示，否则灰色视口会从图里透
+  出来，细曲线几乎看不见。合成发生在缩放之前，也不会在缩放时引入黑边。
+- **坐标轴没校准时不能保存，也不能看表**：点 `Save As…` 或 `View` 会先检查四个参考点
+  （X₁ / X₂ / Y₁ / Y₂）是否都在图上放好、四个数值框是否都填了；缺任意一项就弹
+  "Axes are not calibrated..." 且不打开保存对话框 / 表格窗口，避免导出一堆 `nan`。这条检查
+  优先于「还没有数据点」的检查，所以先标定再取点是顺的。
+- **View 会打开一个独立的数值表格窗口**：表格用 `gpui-component` 的 `DataTable` 实现，表头
+  `x` / `y` 两列，每个数据点一行。
+- **小数位数由取点精度决定**，不是写死的有效数字：原版 `CalcPointValue` 末尾那段误差估计
+  （在当前像素两侧各 1 px 上取样、差值除以 4，线性轴上约等于半个像素的数值量）在这里被复用，
+  每行每列保留到**比误差首位再高一位**——误差 `±0.004` 就显示到 `0.0001`，`±0.064` 就显示到
+  `0.001`。对数轴的误差随量级变化（每个十倍程一位），所以每一行按自己那一像素算，不会出现
+  "高量级那几行全是噪声数字"的情况。取不到误差时（退化变换）退回 8 位小数。
+- 表格下方**同一行**排布两个设置：左边 **Sort data:**（`None` / `By X` / `By Y`），右边
+  **Format:**（`Scientific` / `General`）。`Scientific` 是固定的科学计数法（`1.2345e0`），
+  `General` 是 `%g` 风格（`12.345`、`12.000`、`-34532.000`、`1.2340E24`，整数值保留小数点，
+  量级过大或过小时才用 `E` 指数）。两种写法都**把小数末尾补零到上面的位数**，同一列的小数点
+  因此上下对齐；真的末尾是 0 的读数也不会被截短成看起来更精确的样子。
+- **`Sort data` 的三个选项与主窗口的 Sort output points 是同一个设置**：在哪个窗口点，
+  另一个窗口都会同步，主窗口的 `Save As…` 也随之按同样的顺序导出。
+- 表格窗口下方还有 `Save As…`、`Copy table` 和 `Delete` 三个等宽按钮，居中排布：第一个的导出
+  格式、默认目录、扩展名规则与主窗口完全一致；`Copy table` 把整张表（含表头）以制表符分隔放进
+  剪贴板，粘到电子表格或 Origin 里正好分成两列，数字按当前选定的格式与精度复制。
+- **选中一行时，主窗口里对应的那个点会套上一个蓝色方框**，一眼就能看出这行数字量的是图上哪
+  一处；换一行方框跟着走，取消选中、排序变化或关掉表格窗口时方框消失（方框画在红色小方块
+  外面，不遮挡标记本身）。
+- **在表格里点一行选中它，`Delete` 会把那个点同时从主窗口删掉**（选中的行有高亮，没选中时
+  按钮是灰的）。删到最后一个点后，这个窗口会自己关掉，因为已经没有可看的内容了。窗口
+  不阻挡主窗口（可以一边看表一边继续取点），主窗口里增删点或改标定时表格会实时跟着变；
+  关掉主窗口时它也一起关闭，单独 `Ctrl/Cmd+W` 只关它自己，再点 `View` 会重新打开
+  （复用同一个窗口，不会叠出第二个）。
+- **Save As 按扩展名选择输出格式**，数字统一用 `%.12g` 精度，每行一个点：
+
+  ```
+  x  y              # .txt / .dat 等，原版格式（空格分隔）
+  x,y               # .csv：首行是表头 x,y，逗号分隔
+  ```
+
+  另外支持 `.npy`：写出 NumPy 1.0 格式的 float64 数组，形状 `(n, 2)`，`np.load(f)` 得到
+  `(x, y)` 两列，可直接 `data[:, 0]`、`data[:, 1]` 取用。
+
+## 与原版的差异
+
+为了在不依赖 GTK 的前提下保持外观和手感，以下几处是等价的替代实现或新增的便利功能：
+
+- 控件来自 `gpui-component`：菜单栏是三枚带下拉菜单的 `Button`（菜单项的动作、快捷键提示、
+  禁用态与勾选态都由组件生成），轴值输入框是 `Input`/`InputState`，复选框、单选框分别是
+  `Checkbox`、`RadioGroup`，About 与错误提示用 `Dialog`/`AlertDialog`，数值窗口用 `DataTable`。
+  `src/theme.rs` 把这些组件的设计 token 映射到 GTK2 的灰调配色并圆角收到 3px。组件的字号
+  由窗口 rem 决定，本项目把 rem 设成 **14**，于是组件统一的 `Size::Small` 档就是
+  `text_sm ≈ 12.25 px`（菜单项、按钮、复选框、输入框、表格单元格），与本窗口自绘部分的
+  12 px 一致；按钮再显式补到原版的 23 px 行高与左右 8 px 内边距。**不要**把 rem 设成 12：
+  那会让 `text_sm` 掉到 10.5 px、`text_xs` 掉到 9 px，是之前菜单/复选框过小的原因。
+  仍然自绘的只有图像视口本身：图片、控制点/数据点标记、缩放镜和滚动条，这些都是纯画布内容。
+- 打开/保存使用系统原生对话框（macOS 的 NSSavePanel、Linux 的 XDG portal），原生对话框
+  不支持附加控件。原版放在"打开图像"对话框里的 **Scale image** 输入框已去掉：它做的
+  重采样与 View zoom 完全等价（同一个位置、同一张图，看到的像素一样），留着只会让两套
+  缩放互相干扰。缩放统一由 View zoom 负责，左栏底下给了 `−` `+` `Fit` 三个按钮，键盘
+  快捷键和鼠标滚轮同样可用。命令行 `-s` 仍按原版语义在打开时缩放位图。
+- 去掉了原版的 **Value errors / Include errors** 导出列：导出现在只有 `x y` 两列，`-e`
+  选项一并移除。那个误差估计本身没有丢——它被用来定表格里小数该留几位（见上文「View」），
+  因为"这个读数能信到哪一位"正是它唯一可靠的用途；把它当数据误差写进文件反而会误导。
+- 全屏使用系统原生全屏，而不是 GTK 的无边框最大化。
+- 文件对话框没有扩展名过滤（原版用 `gdk_pixbuf` 支持的格式过滤，GPUI 的
+  `prompt_for_paths` 没有提供扩展名/UTI 参数）；解码使用 `image` crate，支持
+  png/jpeg/gif/bmp/tiff/webp/ico/pnm/tga，另外可通过外部转换器打开
+  pdf/ps/eps/svg（见上文「矢量图」）。
+- 原版打开图片固定 1:1 显示，也没有缩放；这一版首次打开时自动缩放到适合窗口，并支持
+  `Ctrl/Cmd`+滚轮、`+`/`-`/`0` 缩放，矢量图放大时还会自动提高渲染分辨率。原版也没有
+  拖放打开和"点完控制点自动聚焦数值框"，这两项是新增的。
+- 原版 X/Y 读数固定 `%.5f`，极小/极大值会退化成 `0.00000` 或很长的数字；这一版在
+  `1e-4 ≤ |v| < 1e6` 之外改用科学计数法（见上文）。导出的数据文件仍是原版的 `%.12g`，未改动。
+- 原版把 GdkPixbuf 直接画到绘图区，透明像素会露出窗口背景；这一版先合成到白底。
+- 原版没有"只关图片不关窗口"的操作；这一版在 File 菜单加了 **Close Image**，清空图像与全部
+  标定/取点后保留窗口，方便接着处理下一张图。Zoom area 也加了一道半透明十字准线，横竖贯穿
+  取景框，交点正是光标所指的像素，配合原有的红色中心标记更容易对准数据点。
+- 原版只能从文件加载图像；这一版新增 **Paste Image** 与 **Capture Screen…**：剪贴板图片和
+  屏幕框选截图走同一套内存解码路径，后续标定、取点、导出完全一致。图像没有源文件时
+  `Save As` 默认落在用户主目录。Windows 暂不支持一键截图（用 `Win+Shift+S` 截图后
+  `Ctrl+Shift+V` 粘贴即可）；PDF/SVG 在 Windows 上是进程内渲染，无需额外安装。
+- 原版左栏有 "Logarithmic scales"（长文案的两个复选框）和 "Point ordering"，View 菜单里还有
+  隐藏这三个面板的开关（`F5` / `F6` / `F7`）。这一版把对数轴开关精简成 `log₁₀ x` / `log₁₀ y` 并移到
+  右上读数旁，排序改叫 **Sort output points** 且下方直接放导出按钮；面板改为常驻，去掉了
+  相应的菜单项和快捷键。
+- 原版没有查看已取点数值的界面；这一版在 Sort output points 里加了 **View**，另开一个窗口用
+  表格列出所有点的 x / y，表下可切换数字格式（科学计数法 / `%g` 风格）、排序、导出、把整张表
+  复制到剪贴板，或选中某一行直接删掉那个点。整窗控件（表格、单选框、按钮、错误条）都来自
+  `gpui-component`。
+- macOS 版建议使用 `scripts/make-app.sh` 生成的 `g3data-rs.app`（见上文），否则直接双击
+  可执行文件会连带打开一个终端窗口。
+- Windows 的 release 构建是 **GUI 子系统**，双击只出窗口、不弹控制台；`cargo build`
+  （debug）仍保留控制台，方便看 `stdout`/`stderr` 与 panic。代价是 release 版在终端里跑
+  `g3data-rs.exe --help` 看不到输出——需要帮助时用 `cargo run -- --help` 或 debug 版。
+
+## 测试
+
+```sh
+cargo test
+```
+
+`src/model.rs` 中的数值逻辑（`CalcPointValue` 双线性插值、对数轴、`%g`/`%.5f`
+格式化、读数用的科学计数法、数值表格的两种显示格式、复制用的制表符文本、`sscanf("%lf")`
+前缀解析、排序（含表格行「值 + 源索引」的排序）、按扩展名选择导出格式）有单元测试，用来保证与 C 版本结果一致；`src/vector.rs`
+有矢量格式识别、参数替换、转换器探测，以及**进程内渲染**（用仓库里的 `example_pdf.pdf`
+和一个临时 SVG，检查分辨率随 dpi 提高）的测试；`src/image_doc.rs` 有透明底合成到白底、内存解码（无路径
+图像、缩放、坏数据）的测试；`src/clipboard_image.rs` 用一段手写的 2×2 DIB 测试剪贴板位图解码
+（含自下而上的行序）；`src/screenshot.rs` 的结果分类改用纯值 `Run`，因此在没有 `sh` 的
+Windows 上也能跑；`src/window_view.rs` 有剪贴板条目识别与默认保存目录的测试。
+系统截图仍然依赖外部工具，不做自动化测试。
+
+`tests/snapshot.rs` 是离屏界面测试：它用 GPUI 的 headless 平台与 Metal 离屏渲染真实打开
+窗口、模拟点击/按键，并把每一帧存成 PNG，用来在看不到屏幕的环境（CI、无显示器的会话）
+里检查界面。不设 `G3DATA_SNAPSHOT_DIR` 时它什么都不做：
+
+```sh
+G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test --test snapshot
+```
+
+构建时还可以按需切换到 GPUI Kit 的另一套引擎（`gpui-fast`），代码与导入完全不变：
+
+```sh
+cargo run --release --features gpui-fast      # 直接用
+./scripts/make-app.sh --features gpui-fast    # 打包成 dist/g3data-rs-gpui-fast.app
+```
+
+
+它会依次渲染空窗口、带图片的窗口、三份菜单、About/错误对话框、Values 表格窗口，并断言
+「Help ▸ About 打开对话框」「⌘⇧V 触发粘贴动作」「View 打开表格窗口」三条交互路径。
+
+## 目录结构
+
+| 文件 | 职责 |
+| --- | --- |
+| `src/main.rs` | 薄入口：只调用 `g3data_rs::run()` |
+| `src/lib.rs` | 命令行解析、GPUI 应用启动、窗口与快捷键绑定（`init()` 供测试复用同一套初始化） |
+| `src/model.rs` | 数值计算与格式化（与原版一致，误差估计已移除；含 txt/csv/npy 输出与单元测试） |
+| `src/image_doc.rs` | 图像解码与按比例缩放（文件与内存字节两条入口；矢量文档先经 `vector` 光栅化） |
+| `src/vector.rs` | PDF / SVG 的进程内光栅化（hayro / resvg），PostScript/EPS 走外部转换器，默认 150 dpi |
+| `src/clipboard_image.rs` | Windows 剪贴板 `CF_DIB` / `CF_DIBV5` 读取（GPUI 只认 PNG 等格式） |
+| `src/screenshot.rs` | 一键截图的平台适配（macOS `screencapture` / Linux 桌面截图工具探测） |
+| `src/window_view.rs` | 主视图：布局、鼠标/键盘交互、菜单、滚动、拖放、自适应缩放、输出 |
+| `tests/snapshot.rs` | 离屏界面快照与交互断言（`harness = false`，在平台主线程跑） |
+| `src/values_view.rs` | "Values" 窗口：`gpui-component` 表格、数字格式、排序（与主窗口共用）、导出、复制、选中删除、随主窗口关闭 |
+| `src/theme.rs` | GTK2 配色；把调色板映射到 `gpui-component` 的设计 token；画布上的标记绘制 |
+| `src/actions.rs` | 菜单动作定义 |
+| `scripts/make-app.sh` | 打包 macOS 应用（`dist/g3data-rs.app`） |
+| `scripts/make-icon.swift` | 生成应用图标 `assets/g3data.icns`（macOS） |
+| `scripts/make-platform-icons.sh` | 从 `.icns` 采样出 Windows `.ico` 与 Linux 图标 |
+| `assets/g3data.ico` | Windows 图标（16…256） |
+| `assets/icons/hicolor/` | Linux freedesktop 图标（16…512） |
+| `assets/g3data-rs.desktop` | Linux 应用菜单项 |
+
+## 许可证
+
+本项目以 **GNU General Public License 第 2 版或更新版本**（`GPL-2.0-or-later`）发布：
+
+- [LICENSE](LICENSE)：GPL 第 2 版全文
+- [LICENSE-GPLv3](LICENSE-GPLv3)：GPL 第 3 版全文
+
+选择 `-or-later` 有两个原因：与上游 g3data 源码头部的声明（"either version 2 …
+or any later version"）保持一致；以及本项目依赖的 GPUI Kit（`gpui-pre`、
+`gpui-base`、`gpui-component` 等）采用 **Apache-2.0** 许可，而 Apache-2.0 与
+GPLv2 不兼容、与 GPLv3 兼容，所以分发包含这些依赖的二进制时按 GPLv3 合规。
+
+原始 GTK2 版 g3data（作者 J. Frantz、P. Novak）同样以 GPL 第 2 版（或更新版本）发布；
+本重写版是在其基础上完成的衍生作品。

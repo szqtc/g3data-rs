@@ -1,0 +1,83 @@
+[package]
+name = "g3data-rs"
+version = "0.2.0"
+edition = "2021"
+description = "A program for grabbing data from scanned graphs (GPUI rewrite)"
+license = "GPL-2.0-or-later"
+authors = ["Whale-chan", "Z.-Q. Shen"]
+default-run = "g3data-rs"
+
+[features]
+# Opt-in alternative GPUI engine (GPUI Kit's `gpui-fast` backend). The default
+# build uses the upstream GPUI that the Kit pins; switching the feature changes
+# the renderer/platform without touching a single import, which makes it a
+# one-flag experiment for platform-level behaviour such as live-resize
+# presentation.
+gpui-fast = ["gpui-kit/gpui-fast"]
+
+[dependencies]
+# GPUI Kit is the application-facing entry point of the current GPUI stack:
+# it pins the matching set of `gpui` (published as `gpui-pre`), `gpui_platform`,
+# `gpui-base` and `gpui-component` crates, and bundles the default assets. The
+# app imports GPUI through it (`gpui_kit::*` / `gpui_kit::component`), so GPUI
+# itself and the component library always move together.
+gpui-kit = "0.11"
+
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "gif",
+    "bmp",
+    "tiff",
+    "webp",
+    "ico",
+    "pnm",
+    "tga",
+] }
+clap = { version = "4", features = ["derive"] }
+
+# Vector documents are rasterised in-process, so opening a PDF or SVG no longer
+# depends on a Python/Ghostscript/poppler install (which a Windows machine or a
+# Finder-launched .app usually does not have). `resvg` is already in the tree
+# through GPUI, so it costs nothing; `hayro` is a pure-Rust PDF rasteriser
+# (same author as resvg). PostScript/EPS still needs Ghostscript: PostScript is
+# a general-purpose language and there is no pure-Rust interpreter for it.
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+hayro = "0.9"
+
+# Windows-only. GPUI's clipboard backend looks for PNG/GIF/JFIF/SVG only, while
+# Win+Shift+S and most capture tools publish a packed CF_DIB / CF_DIBV5 bitmap.
+# This crate fetches those raw bytes; decoding is handled by the `image` crate
+# already above (BmpDecoder::new_without_file_header), so no other dependency
+# is needed. It is gated on cfg(windows) so macOS/Linux builds are unaffected.
+[target.'cfg(windows)'.dependencies]
+clipboard-win = "5.4"
+
+# `test-support` turns on GPUI's headless application context and offscreen
+# renderer, which the snapshot tests in `tests/snapshot.rs` use to render real
+# windows to PNG without a visible screen.
+[dev-dependencies]
+gpui-kit = { version = "0.11", features = ["test-support"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+# The binary is not meant to be debugged after shipping, and an unstripped
+# release carries ~10 MB of symbol and string tables in macOS `__LINKEDIT`
+# (94k symbols from the GPUI/Component dependency tree) plus the unwind tables
+# for the whole tree. Stripping brings the macOS app from ~37 MB to ~28 MB
+# without touching how it runs; panic handling stays as it was.
+strip = true
+
+# Offscreen rendering of real windows; see `tests/snapshot.rs`. A plain
+# `cargo test` also runs it, and it exits immediately without a GPU or a
+# destination directory.
+[[test]]
+name = "snapshot"
+path = "tests/snapshot.rs"
+harness = false

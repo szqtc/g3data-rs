@@ -1,0 +1,22 @@
+# Desktop entry for the Linux build. `Icon` and `StartupWMClass` match the
+# `app_id` the app sets in `src/main.rs`, so the dock picks the window up as
+# this application instead of showing a generic placeholder.
+#
+# StartupNotify stays false: GPUI does not implement the X11
+# startup-notification protocol, so asking for it would leave the launcher
+# spinning until it times out.
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=g3data-rs
+GenericName=Graph Data Extractor
+Comment=Grab numerical data from scanned graphs
+Exec=g3data-rs %f
+TryExec=g3data-rs
+Icon=g3data-rs
+Terminal=false
+Categories=Graphics;Science;Utility;
+Keywords=digitize;digitizer;graph;plot;chart;data;
+MimeType=image/png;image/jpeg;image/gif;image/bmp;image/tiff;image/webp;application/pdf;image/svg+xml;application/postscript;
+StartupNotify=false
+StartupWMClass=g3data-rs

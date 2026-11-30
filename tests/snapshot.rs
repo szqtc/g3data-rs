@@ -1,0 +1,393 @@
+//! Offscreen snapshot harness.
+//!
+//! Renders the real windows through GPUI's headless platform and its offscreen
+//! renderer (Metal on macOS, WGPU on Linux), then writes each frame to a PNG. It exists so the interface can be
+//! inspected without a visible screen (CI, a headless session, or a terminal
+//! that runs on a different macOS Space than the window).
+//!
+//! Run it with a destination directory:
+//!
+//! ```text
+//! G3DATA_SNAPSHOT_DIR=/tmp/g3data-shots cargo test --test snapshot
+//! ```
+//!
+//! Without `G3DATA_SNAPSHOT_DIR` it does nothing, so a plain `cargo test` stays
+//! fast and never needs a GPU.
+//!
+//! This target runs with `harness = false` so the application is created on the
+//! process's main thread; the macOS backend refuses to start anywhere else.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
+use gpui_kit::{
+    point, px, size, AnyWindowHandle, AppContext as _, Bounds, HeadlessAppContext, Modifiers,
+    MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, Point, WindowBounds, WindowOptions,
+};
+
+use g3data_rs::model::LoadOptions;
+use g3data_rs::window_view::G3dataView;
+use g3data_rs::InitialImage;
+
+fn main() {
+    let Some(dir) = snapshot_dir() else {
+        println!("snapshot: G3DATA_SNAPSHOT_DIR is not set, nothing to do");
+        return;
+    };
+    let mut cx = context();
+    let empty = open_graph_window(&mut cx, None, 940., 790.);
+    render(&mut cx, empty, &dir, "graph-empty");
+
+    if let Some(image) = sample_image() {
+        let mut cx = context();
+        let window = open_graph_window(&mut cx, Some(InitialImage::Path(image)), 940., 790.);
+        // The first frame measures the viewport and schedules the fit, so draw
+        // twice to show the image at its final zoom.
+        render(&mut cx, window, &dir, "graph-image");
+        render(&mut cx, window, &dir, "graph-image-2");
+    } else {
+        println!("snapshot: skipped the image window, no ../example_image.png");
+    }
+
+    menus_and_dialogs(&dir);
+    keyboard_shortcuts(&dir);
+    values_window(&dir);
+    resize_stability(&dir);
+}
+
+/// Resize the window repeatedly and check that the fixed chrome does not move:
+/// a panel pinned to the window's top-left corner must stay there on every
+/// frame, and a settled frame must not move again without a resize.
+fn resize_stability(dir: &Path) {
+    let Some(image) = sample_image() else {
+        println!("skipped: no ../example_image.png next to the crate");
+        return;
+    };
+    let mut cx = context();
+    let window = open_graph_window(&mut cx, Some(InitialImage::Path(image)), 940., 790.);
+    render(&mut cx, window, dir, "resize-0-940");
+    render(&mut cx, window, dir, "resize-0-fit");
+    let anchor = |cx: &mut HeadlessAppContext| {
+        cx.update_window(window, |_, window, _| {
+            let file = window.find_by_label("File").bounds();
+            let axis = window
+                .find_by_label("Set point X₁ on X axis  (Alt+1)")
+                .bounds();
+            (file.origin, axis.origin)
+        })
+        .expect("the window is open")
+    };
+
+    let before = anchor(&mut cx);
+    for (step, (width, height)) in [(860., 720.), (760., 660.), (700., 620.), (880., 700.)]
+        .into_iter()
+        .enumerate()
+    {
+        cx.update_window(window, |_, window, _| {
+            window.resize(size(px(width), px(height)));
+        })
+        .expect("the window is open");
+        render(
+            &mut cx,
+            window,
+            dir,
+            &format!("resize-{}-{width:.0}", step + 1),
+        );
+        let first = anchor(&mut cx);
+        // A second frame without any resize must be identical: a layout that
+        // changes here is the "jump then snap back" the user sees.
+        cx.update_window(window, |_, window, cx| window.render_frame(cx))
+            .expect("the window is open");
+        let second = anchor(&mut cx);
+        assert_eq!(
+            first, second,
+            "the layout moved between two frames at {width}x{height} without a resize"
+        );
+        assert_eq!(
+            first, before,
+            "resizing to {width}x{height} moved the fixed chrome"
+        );
+    }
+    println!("resize: fixed chrome stayed put through four resizes");
+}
+
+/// A bound key must reach the view's action handler. Pasting with an empty
+/// clipboard is the cheapest observable one: it must raise the "no image"
+/// alert.
+fn keyboard_shortcuts(dir: &Path) {
+    let mut cx = context();
+    let window = open_graph_window(&mut cx, None, 940., 790.);
+    render(&mut cx, window, dir, "keys-0-start");
+
+    cx.update_window(window, |_, window, cx| {
+        let keystroke = gpui_kit::Keystroke {
+            modifiers: gpui_kit::Modifiers {
+                platform: true,
+                shift: true,
+                ..Default::default()
+            },
+            key: "v".to_string(),
+            key_char: None,
+        };
+        window.dispatch_keystroke(keystroke, cx);
+    })
+    .expect("the window is open");
+    render(&mut cx, window, dir, "keys-1-paste");
+
+    let dialog = cx
+        .update_window(window, |_, window, cx| {
+            gpui_kit::component::WindowExt::has_active_dialog(window, cx)
+        })
+        .expect("the window is open");
+    assert!(
+        dialog,
+        "the paste shortcut must reach the view's action handler"
+    );
+    println!("keys: the paste shortcut reached the action handler");
+}
+
+/// Place the four reference points and drop three data points, then open the
+/// Values window. This exercises the reference-point buttons, the image picker,
+/// the values window, and closing it with its graph window.
+fn values_window(dir: &Path) {
+    let Some(image) = sample_image() else {
+        println!("skipped: no ../example_image.png next to the crate");
+        return;
+    };
+    // Preset the four axis values (what `--x0/--x1/--y0/--y1` do) so this
+    // scenario only has to place the four reference points.
+    let options = LoadOptions {
+        control_point_coords: [Some(0.0), Some(10.0), Some(0.0), Some(1.0)],
+        ..Default::default()
+    };
+    let mut cx = context();
+    let window = open_graph_window_with(
+        &mut cx,
+        Some(InitialImage::Path(image)),
+        options,
+        940.,
+        790.,
+    );
+    // Let the first frame measure the viewport and the second apply the fit;
+    // a click before that would be mapped through the wrong zoom.
+    render(&mut cx, window, dir, "values-0-start");
+    render(&mut cx, window, dir, "values-0-fit");
+
+    let placements = [
+        ("Set point X₁ on X axis  (Alt+1)", 380., 260.),
+        ("Set point X₂ on X axis  (Alt+2)", 850., 260.),
+        ("Set point Y₁ on Y axis  (Alt+3)", 380., 600.),
+        ("Set point Y₂ on Y axis  (Alt+4)", 500., 350.),
+    ];
+    for (label, x, y) in placements {
+        click_label(&mut cx, window, label);
+        render(&mut cx, window, dir, "values-1-pick");
+        click_at(&mut cx, window, point(px(x), px(y)));
+        render(&mut cx, window, dir, "values-2-placed");
+    }
+
+    for (x, y) in [(600., 450.), (700., 500.), (760., 560.)] {
+        click_at(&mut cx, window, point(px(x), px(y)));
+        render(&mut cx, window, dir, "values-4-point");
+    }
+
+    let view_button = label_center_lowest(&mut cx, window, "View");
+    click_at(&mut cx, window, view_button);
+    render(&mut cx, window, dir, "values-5-opened");
+
+    let windows = cx.update(|cx| cx.windows());
+    let values = windows
+        .iter()
+        .copied()
+        .find(|handle| *handle != window)
+        .expect("clicking View must open the values window");
+    render(&mut cx, values, dir, "values-6-window");
+    println!("values: the table window opened");
+
+    // The values window belongs to the graph window: closing the latter must
+    // take it down, which exercises `close_orphaned`'s Root -> view lookup.
+    cx.update_window(window, |_, window, _| window.remove_window())
+        .expect("the graph window is open");
+    cx.run_until_parked();
+    let remaining = cx.update(|cx| cx.windows().len());
+    assert_eq!(
+        remaining, 0,
+        "closing the graph window must close its values window too"
+    );
+    println!("values: closing the graph window closed the table window");
+}
+
+/// The bottom-most element with `label`, used where the menubar and a panel
+/// share a label such as "View".
+fn label_center_lowest(
+    cx: &mut HeadlessAppContext,
+    window: AnyWindowHandle,
+    label: &str,
+) -> Point<gpui_kit::Pixels> {
+    cx.update_window(window, |_, window, _| {
+        let mut matches = window.find_all_by_label(label);
+        matches.sort_by(|a, b| {
+            b.bounds()
+                .origin
+                .y
+                .partial_cmp(&a.bounds().origin.y)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let bounds = matches
+            .first()
+            .unwrap_or_else(|| panic!("no element labelled {label:?}"))
+            .bounds();
+        bounds.origin + point(bounds.size.width / 2., bounds.size.height / 2.)
+    })
+    .expect("the window is open")
+}
+
+/// Click through the menubar and the About dialog, which exercises the action
+/// dispatch path the menu items use.
+fn menus_and_dialogs(dir: &Path) {
+    let mut cx = context();
+    let window = open_graph_window(&mut cx, None, 940., 790.);
+    render(&mut cx, window, dir, "menu-0-start");
+
+    click_label(&mut cx, window, "File");
+    render(&mut cx, window, dir, "menu-1-file");
+    render(&mut cx, window, dir, "menu-1-file-2");
+
+    click_label(&mut cx, window, "View");
+    render(&mut cx, window, dir, "menu-1-view");
+
+    click_label(&mut cx, window, "Help");
+    render(&mut cx, window, dir, "menu-1-open");
+
+    let about = label_center(&mut cx, window, "About");
+    click_at(&mut cx, window, about);
+    // Draw twice: the dialog's entrance animation starts at zero opacity.
+    render(&mut cx, window, dir, "menu-2-about");
+    render(&mut cx, window, dir, "menu-2-about-2");
+
+    let open = cx
+        .update_window(window, |_, window, cx| {
+            gpui_kit::component::WindowExt::has_active_dialog(window, cx)
+        })
+        .expect("the window is open");
+    assert!(open, "clicking Help > About must open the About dialog");
+    println!("menu: Help > About opened the dialog");
+}
+
+fn label_center(
+    cx: &mut HeadlessAppContext,
+    window: AnyWindowHandle,
+    label: &str,
+) -> Point<gpui_kit::Pixels> {
+    cx.update_window(window, |_, window, _| {
+        let bounds = window.find_by_label(label).bounds();
+        bounds.origin + point(bounds.size.width / 2., bounds.size.height / 2.)
+    })
+    .unwrap_or_else(|_| panic!("no element labelled {label:?}"))
+}
+
+fn click_label(cx: &mut HeadlessAppContext, window: AnyWindowHandle, label: &str) {
+    let at = label_center(cx, window, label);
+    click_at(cx, window, at);
+}
+
+fn click_at(cx: &mut HeadlessAppContext, window: AnyWindowHandle, at: Point<gpui_kit::Pixels>) {
+    let modifiers = Modifiers::default();
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers,
+                click_count: 1,
+            }),
+            cx,
+        );
+    })
+    .expect("the window is open");
+}
+
+/// Where snapshots go, or `None` when the run did not ask for any.
+fn snapshot_dir() -> Option<PathBuf> {
+    let dir = PathBuf::from(std::env::var_os("G3DATA_SNAPSHOT_DIR")?);
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// A headless application with the component library, its assets and the
+/// offscreen renderer initialized.
+fn context() -> HeadlessAppContext {
+    let mut cx = HeadlessAppContext::with_platform(
+        gpui_kit::platform::current_platform(true).text_system(),
+        Arc::new(gpui_kit::assets::Assets),
+        gpui_kit::platform::current_headless_renderer,
+    );
+    cx.update(g3data_rs::init);
+    cx
+}
+
+fn open_graph_window(
+    cx: &mut HeadlessAppContext,
+    initial: Option<InitialImage>,
+    width: f32,
+    height: f32,
+) -> AnyWindowHandle {
+    open_graph_window_with(cx, initial, LoadOptions::default(), width, height)
+}
+
+fn open_graph_window_with(
+    cx: &mut HeadlessAppContext,
+    initial: Option<InitialImage>,
+    options: LoadOptions,
+    width: f32,
+    height: f32,
+) -> AnyWindowHandle {
+    cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(width), px(height)),
+                ))),
+                focus: false,
+                show: false,
+                ..Default::default()
+            },
+            cx,
+            move |window, cx| cx.new(|cx| G3dataView::new(window, cx, options, initial)),
+        )
+    })
+    .expect("the headless platform must open a window")
+    .0
+}
+
+fn render(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, dir: &Path, name: &str) {
+    // Let entrance and menu animations settle so the frame shows the resting
+    // state rather than the first millisecond of a fade.
+    cx.advance_clock(std::time::Duration::from_millis(300));
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .expect("the window must still be open");
+    let image = cx
+        .capture_screenshot(handle)
+        .expect("offscreen rendering must be available");
+    let path = dir.join(format!("{name}.png"));
+    image.save(&path).expect("the snapshot must be writable");
+    println!("snapshot: {}", path.display());
+}
+
+/// The sample image shipped with the repository, if there is one.
+fn sample_image() -> Option<PathBuf> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../example_image.png");
+    path.is_file().then_some(path)
+}

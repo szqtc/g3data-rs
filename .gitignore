@@ -1,0 +1,16 @@
+# Cargo build output
+/target/
+
+# Packaged macOS app (scripts/make-app.sh)
+/dist/
+
+# macOS metadata
+.DS_Store
+._*
+
+# Editor and OS noise
+.idea/
+.vscode/
+*.swp
+*~
+*.log
