@@ -35,6 +35,18 @@ fn main() {
         println!("snapshot: G3DATA_SNAPSHOT_DIR is not set, nothing to do");
         return;
     };
+    // The Windows offscreen renderer paints the layout but no glyphs: GPUI's
+    // Windows text system rasterises through DirectWrite, which the WGPU
+    // headless renderer does not upload (macOS Metal and Linux WGPU draw text
+    // normally). The assertions below still exercise layout, actions and the
+    // window tree there; only the pictures are text-free, so say so instead of
+    // letting a blank-looking PNG pass for a rendering regression.
+    if cfg!(target_os = "windows") {
+        println!(
+            "snapshot: on Windows the offscreen renderer draws no text (layout-only \
+             images); check the visible window for glyphs"
+        );
+    }
     let mut cx = context();
     let empty = open_graph_window(&mut cx, None, 940., 790.);
     render(&mut cx, empty, &dir, "graph-empty");
@@ -52,9 +64,61 @@ fn main() {
 
     menus_and_dialogs(&dir);
     keyboard_shortcuts(&dir);
+    zoom_buttons_are_the_same_size();
     example_formats(&dir);
     values_window(&dir);
     resize_stability(&dir);
+}
+
+/// The `-` and `+` buttons under "View zoom" must be the same size.
+///
+/// Both are separate `Button`s; without an explicit width each one takes its
+/// width from its label, and a hyphen is roughly half as wide as a plus in
+/// every proportional UI font, so the pair looked lopsided.
+fn zoom_buttons_are_the_same_size() {
+    // The buttons are disabled (and therefore absent from the accessibility
+    // tree) until an image is loaded, so open one.
+    let Some(image) = sample_image() else {
+        println!("skipped: no tests/example_figure.png next to the crate");
+        return;
+    };
+    let mut cx = context();
+    let window = open_graph_window(&mut cx, Some(InitialImage::Path(image)), 940., 790.);
+    // Lay the window out without capturing a frame: the buttons only exist in
+    // the accessibility tree once they are enabled and drawn.
+    cx.advance_clock(std::time::Duration::from_millis(300));
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .expect("the window is open");
+
+    let (minus, plus) = cx
+        .update_window(window, |_, window, _| {
+            // `Fit` sits in the same row and is unique, so it anchors the row
+            // for the two one-character labels.
+            let row_y = window.find_by_label("Fit").bounds().origin.y;
+            let in_row = |label: &str| {
+                window
+                    .find_all_by_label(label)
+                    .into_iter()
+                    .map(|element| element.bounds())
+                    .find(|bounds| (bounds.origin.y - row_y).abs() < px(1.0))
+            };
+            (in_row("-"), in_row("+"))
+        })
+        .expect("the window is open");
+
+    let minus = minus.expect("a '-' button in the View zoom row");
+    let plus = plus.expect("a '+' button in the View zoom row");
+    assert_eq!(
+        minus.size.width, plus.size.width,
+        "the '-' button is {} wide but '+' is {}",
+        minus.size.width, plus.size.width
+    );
+    assert_eq!(minus.size.height, plus.size.height);
+    println!(
+        "zoom: the - and + buttons are both {:.0}x{:.0}",
+        f32::from(minus.size.width),
+        f32::from(minus.size.height)
+    );
 }
 
 /// Resize the window repeatedly and check that the fixed chrome does not move:
@@ -116,8 +180,26 @@ fn resize_stability(dir: &Path) {
 /// A bound key must reach the view's action handler. Pasting with an empty
 /// clipboard is the cheapest observable one: it must raise the "no image"
 /// alert.
+///
+/// The headless platform talks to the *real* system clipboard, so a developer
+/// who has just copied an image (or a previous run that exercised `Ctrl+Shift+V`
+/// on Windows and left one behind) makes the paste succeed instead of raising
+/// the alert. That is not a regression in the binding, so the scenario reports
+/// the situation and steps aside rather than failing on someone's clipboard.
 fn keyboard_shortcuts(dir: &Path) {
     let mut cx = context();
+    let clipboard_has_image = cx.update(|cx| {
+        cx.read_from_clipboard().is_some_and(|item| {
+            item.entries()
+                .iter()
+                .any(|entry| matches!(entry, gpui_kit::ClipboardEntry::Image(_)))
+        })
+    });
+    if clipboard_has_image {
+        println!("keys: skipped, the system clipboard already holds an image");
+        return;
+    }
+
     let window = open_graph_window(&mut cx, None, 940., 790.);
     render(&mut cx, window, dir, "keys-0-start");
 
@@ -387,10 +469,29 @@ fn context() -> HeadlessAppContext {
     let mut cx = HeadlessAppContext::with_platform(
         gpui_kit::platform::current_platform(true).text_system(),
         Arc::new(gpui_kit::assets::Assets),
-        gpui_kit::platform::current_headless_renderer,
+        headless_renderer,
     );
     cx.update(g3data_rs::init);
     cx
+}
+
+/// The offscreen renderer, on the platforms that have one.
+///
+/// `gpui_kit::platform::current_headless_renderer()` answers this for macOS
+/// (Metal) and Linux (WGPU) only; on Windows it returns `Ok(None)` and the
+/// harness used to panic with "no HeadlessRenderer configured". The same WGPU
+/// renderer is a normal crate there (see `Cargo.toml`), so Windows gets it
+/// directly instead of losing the whole snapshot suite.
+fn headless_renderer() -> anyhow::Result<Option<Box<dyn gpui_kit::PlatformHeadlessRenderer>>> {
+    #[cfg(target_os = "windows")]
+    {
+        gpui_wgpu::WgpuHeadlessRenderer::new()
+            .map(|renderer| Some(Box::new(renderer) as Box<dyn gpui_kit::PlatformHeadlessRenderer>))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        gpui_kit::platform::current_headless_renderer()
+    }
 }
 
 fn open_graph_window(

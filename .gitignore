@@ -1,16 +1,49 @@
-# Cargo build output
+# ---------------------------------------------------------------- build output
+# Cargo's default target directory.
 /target/
+# Windows keeps its own target directory so it never shares one with WSL/Linux
+# (see PORTING.md §2.1); `target-*` covers that and any other per-target split,
+# e.g. a separate directory for the optional `gpui-fast` engine.
+/target-*/
+# Crash/coverage leftovers at the crate root (the profiler writes here, not into
+# target/).
+*.profraw
+*.dSYM/
 
-# Packaged macOS app (scripts/make-macOS-app.sh)
+# ------------------------------------------------------------------- packaging
+# Everything the packaging scripts produce:
+#   macOS   dist/g3data-rs.app                     (scripts/make-macOS-app.sh)
+#   Linux   dist/g3data-rs.AppDir/, *.tar.gz, *.AppImage
+#                                                (scripts/make-linux-app.sh)
+#   Windows dist/g3data-rs-<ver>-windows-<arch>/ + .zip, and the
+#           dist/screenshots/ used for release notes
+#                                                (scripts/make-windows-app.ps1)
 /dist/
 
-# macOS metadata
-.DS_Store
-._*
+# ---------------------------------------------------------------- python helper
+# tests/make_example_figure.py regenerates the fixtures with matplotlib.
+__pycache__/
+*.py[cod]
+.venv/
+venv/
 
-# Editor and OS noise
+# ------------------------------------------------------------ editor & OS noise
 .idea/
 .vscode/
+.zed/
 *.swp
 *~
+# macOS (Finder) and Windows (Explorer) metadata
+.DS_Store
+.AppleDouble
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+# KDE/GNOME folder metadata
+.directory
+
+# ----------------------------------------------------------------------- misc
 *.log
+# Patch/merge leftovers
+*.orig
+*.rej

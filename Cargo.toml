@@ -53,11 +53,34 @@ hayro = "0.9"
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.4"
 
+# `build.rs` embeds the icon and a version resource into the executable;
+# `embed-resource` only wraps `rc.exe` and the SDK lookup. The application
+# manifest comes from `gpui-pre`, not from here. Windows-only, so macOS/Linux
+# builds never pull this in.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 # `test-support` turns on GPUI's headless application context and offscreen
 # renderer, which the snapshot tests in `tests/snapshot.rs` use to render real
 # windows to PNG without a visible screen.
 [dev-dependencies]
 gpui-kit = { version = "0.11", features = ["test-support"] }
+# `tests/snapshot.rs` names `anyhow::Result` in the signature of its renderer
+# shim, and that signature has to type-check on every platform even though only
+# the Windows branch calls gpui-pre-wgpu.
+anyhow = "1"
+
+# The offscreen snapshot harness needs a headless renderer, and
+# `gpui-pre-platform::current_headless_renderer()` only builds one for macOS
+# (Metal) and Linux (WGPU): on Windows it returns `Ok(None)`, so the harness
+# panicked with "no HeadlessRenderer configured" and `cargo test --test snapshot`
+# could never run there. The WGPU renderer the Linux backend uses is an ordinary
+# crate pinned to the same gpui-pre snapshot, so the test target asks for it
+# directly. Test-only: the shipped binary and the other platforms do not link it.
+[target.'cfg(windows)'.dev-dependencies]
+# `test-support` is what compiles `WgpuHeadlessRenderer` in, exactly like the
+# feature gpui-pre-platform forwards for its own Linux backend.
+gpui-wgpu = { package = "gpui-pre-wgpu", version = "0.3.14", features = ["test-support"] }
 
 [profile.dev]
 opt-level = 1

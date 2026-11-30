@@ -31,10 +31,12 @@ pub struct ImageDoc {
 ///
 /// PDF, PostScript/EPS and SVG files are first rasterised by [`vector`] — in
 /// process for PDF/SVG, through an external converter for PostScript/EPS or as
-/// a fallback; the temporary PNG it produces lives only until the page has
-/// been decoded into memory. For those, `--scale` asks for that
-/// many times more pixels from the renderer instead of stretching the bitmap
-/// afterwards, which is what keeps a zoomed-in page sharp.
+/// a fallback. The page arrives as PNG bytes in memory; nothing is written to a
+/// temporary directory, which matters on machines where `%TEMP%` is not
+/// writable (there every PDF/SVG used to fail with `Access is denied`). For
+/// those formats, `--scale` asks for that many times more pixels from the
+/// renderer instead of stretching the bitmap afterwards, which is what keeps a
+/// zoomed-in page sharp.
 pub fn load(path: &Path, options: &LoadOptions) -> Result<ImageDoc, String> {
     let file_name = path
         .file_name()
@@ -52,14 +54,27 @@ pub fn load(path: &Path, options: &LoadOptions) -> Result<ImageDoc, String> {
         1.0
     };
     let dpi = (vector::is_vector(path)).then_some(vector::DPI * vector_scale);
+    let context = format!("file '{}'", path.display());
 
-    let raster = match dpi {
-        Some(dpi) => Some(vector::rasterize(path, dpi)?),
-        None => None,
-    };
-    let source = raster.as_ref().map_or(path, |raster| raster.path());
+    // A rasterised page never becomes a file: the pixels are decoded straight
+    // from the PNG the renderer produced.
+    if let Some(dpi) = dpi {
+        let raster = vector::rasterize(path, dpi)?;
+        let reader = image::ImageReader::new(Cursor::new(raster.bytes()))
+            .with_guessed_format()
+            .map_err(|error| format!("Error loading file '{}': {error}", path.display()))?;
+        return decode(
+            reader,
+            file_name,
+            options,
+            Some(dpi),
+            Some(path.to_path_buf()),
+            vector_scale,
+            &context,
+        );
+    }
 
-    let reader = image::ImageReader::open(source)
+    let reader = image::ImageReader::open(path)
         .map_err(|error| format!("Error loading file '{}': {error}", path.display()))?
         .with_guessed_format()
         .map_err(|error| format!("Error loading file '{}': {error}", path.display()))?;
@@ -68,10 +83,10 @@ pub fn load(path: &Path, options: &LoadOptions) -> Result<ImageDoc, String> {
         reader,
         file_name,
         options,
-        dpi,
+        None,
         Some(path.to_path_buf()),
         vector_scale,
-        &format!("file '{}'", path.display()),
+        &context,
     )
 }
 

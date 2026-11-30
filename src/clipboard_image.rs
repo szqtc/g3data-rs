@@ -35,19 +35,14 @@ fn windows_dib() -> Option<Vec<u8>> {
     // clipboard-win converts it to the same header+bits layout. `CF_DIBV5` is
     // the same idea with a V5 header, which the BMP decoder below understands.
     let packed = || -> Option<Vec<u8>> {
-        for dib in [
+        [
             get_clipboard::<Vec<u8>, _>(formats::RawData(formats::CF_DIB)).ok(),
             get_clipboard::<Vec<u8>, _>(formats::Bitmap).ok(),
             get_clipboard::<Vec<u8>, _>(formats::RawData(formats::CF_DIBV5)).ok(),
         ]
         .into_iter()
         .flatten()
-        {
-            if !dib.is_empty() {
-                return Some(dib);
-            }
-        }
-        None
+        .find(|dib| !dib.is_empty())
     };
     packed()
 }

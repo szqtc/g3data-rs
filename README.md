@@ -2,7 +2,7 @@
 
 ![INTERFACE.png](INTERFACE.png)
 
-`g3data-rs` 是一个从图形（曲线图、散点图等）中提取数值的工具：打开一张图片，用四个控制点
+`g3data-rs` 是一个跨平台的从图形（曲线图、散点图等）中提取数值的工具：打开一张图片，用四个控制点
 标定 X/Y 轴的刻度，然后逐个点击数据点，程序就会按双线性插值换算出每个点的数值并导出。
 
 除了 PNG/JPEG 等位图，它也可以直接打开 **PDF、PostScript/EPS、SVG** 这类矢量文档：PDF 与
@@ -21,12 +21,110 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 - 原版 g3data：作者 J. Frantz、P. Novak，主页 <https://github.com/pn2200/g3data>
 - 本软件 g3data-rs：作者 Whale-chan、Z.-Q. Shen，版本 0.2.0
 
+## 与原版的功能对照
+
+`✅` = 支持，`❌` = 不支持。只列功能有无，具体的实现差异见文末「与原版的差异」。
+
+| 功能 | 原版 g3data | 当前版本 |
+| --- | --- | --- |
+| 打开位图（PNG / JPEG / GIF / BMP / TIFF / WebP / ICO / PNM / TGA） | ✅（取决于 GdkPixbuf 装了哪些 loader） | ✅ |
+| 打开矢量（PDF / SVG 进程内渲染；PS / EPS 交给 Ghostscript） | ❌ | ✅ |
+| 命令行打开文件、`-w` / `-h` / `-s` 缩放 | ✅ | ✅ |
+| 拖放文件到窗口 | ❌ | ✅ |
+| 粘贴剪贴板图片（`Ctrl/Cmd+Shift+V`） | ❌ | ✅ |
+| 框选屏幕截图 | ❌ | ✅（macOS / Linux；Windows 没有这条链路） |
+| 四点标定 + 轴值输入（`Alt+1`…`Alt+4`） | ✅ | ✅ |
+| 对数轴（`log10 x` / `log10 y`） | ✅ | ✅ |
+| 点击取点 + 误差估计 | ✅ | ✅ |
+| 输出点排序（None / By X / By Y） | ✅ | ✅ |
+| 视图缩放（首帧自适应、滚轮、`+` / `-` / `0`） | ❌（固定 1:1） | ✅ |
+| 全屏 | ✅（GTK 无边框最大化） | ✅（系统原生全屏） |
+| 纯文本导出（两列空格分隔，`%.12g`） | ✅ | ✅ |
+| CSV（带表头）/ NumPy `.npy` 导出 | ❌ | ✅ |
+| 误差列 / `Include errors` / 命令行 `-e` | ✅ | ❌（已移除） |
+| Values 数值表窗口（格式切换、排序、复制、选中删除） | ❌ | ✅ |
+| Close Image（只关图片、不关窗口） | ❌ | ✅ |
+| 隐藏左侧面板（`F5` / `F6` / `F7`） | ✅ | ❌（三个面板常驻） |
+| 打开对话框里的 Scale image 输入框 | ✅ | ❌（改用 View zoom） |
+| 文件对话框按扩展名过滤 | ✅（GdkPixbuf 格式过滤） | ❌（GPUI Kit 无此参数，见「已知限制」） |
+| 把数值表复制到剪贴板（TSV） | ❌ | ✅ |
+| 平台化打包（macOS `.app` / Linux AppDir / Windows 免安装 `.exe`） | ❌ | ✅ |
+
+两点说明：误差估计并没有丢，只是不再作为导出列——它被用来决定数值表里每个读数该保留几位
+小数；EPS/PS 之所以算「支持」是因为有 Ghostscript 兜底，没装时打开 EPS 会给出安装提示。
+
+## 平台支持状态
+
+截至 2026-12-01，四个环境实测过：macOS Apple Silicon、Linux X11、WSL2（Ubuntu 24.04）、
+Windows 11。Wayland 只做了代码路径与构建层面的准备，没有真实桌面会话可测。
+
+| 平台 | 构建 | 自动化测试 | 界面 / 运行 | 打包 |
+| --- | --- | --- | --- | --- |
+| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ 53/53 + 离屏快照（2026-11-30；之后新增 5 个用例，应为 **58/58**，未复跑） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
+| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ 53/53 + 离屏快照（同上，应为 **58/58**，未复跑） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
+| Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
+| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **58/58** + 快照 35 张（含 EPS，装 `gs` 即可） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
+| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **59/59** + 离屏快照 33 张（无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.ps1` |
+
+测试数为什么不一样：`the_windows_disk_utility_is_not_used_as_imagemagick` 只在 Windows 上编译
+（它检查 `%SystemRoot%\System32\convert.exe` 不会被当成 ImageMagick），所以 Windows 是 59、
+其余平台是 58。写 CI 断言时不要写死同一个总数。
+
+### 各平台的差异
+
+**Windows**
+
+- 没有框选截图链路：`File > Capture Screen…` 置灰、快捷键不绑定；用 `Win+Shift+S` 截图后
+  `Ctrl+Shift+V` 粘贴（`Win+Shift+S` 放的是 CF_DIB，`src/clipboard_image.rs` 会转成 PNG）。
+- release 是 GUI 子系统，双击不弹控制台；代价是终端里 `--help` 没有输出，需要时用
+  `cargo run -r -- --help` 或 debug 版。
+- EPS/PS 需要 Ghostscript，安装后的可执行名是 `gswin64c.exe` / `gswin32c.exe`（也认
+  `PATH` 里的 `gs.exe`，并会扫 `%ProgramFiles%\gs\*\bin`）。
+- **下载来的免安装包会被 SmartScreen 拦**（「无法识别的应用」）：这是没有代码签名导致的
+  发布者信誉判断，不是程序损坏。自己 `cargo build` 出来的副本没有 Mark-of-the-Web，双击
+  不会弹；从浏览器/IM/网盘拿到 zip 解压后才会。解除：`Unblock-File .\g3data-rs.exe`，
+  或右键属性→解除锁定，或弹窗里「更多信息→仍要运行」。
+- 文件对话框是系统原生的：**不按扩展名过滤，也不会自动补后缀**（见下文「已知限制」）。
+
+**macOS**
+
+- 建议用 `scripts/make-macOS-app.sh` 生成 `.app` 再双击，直接双击可执行文件会附带一个终端窗口。
+- 屏幕截图需要给程序「屏幕录制」权限，未授权时 `File > Capture Screen…` 只会报权限错误。
+- 未签名/未公证的 `.app` 从网络下载后会被 Gatekeeper 拦，解除是
+  `xattr -d -r com.apple.quarantine g3data-rs.app`（或右键→打开）。
+
+**Linux / WSL**
+
+- 文件对话框优先走 XDG portal；没有 `XDG_CURRENT_DESKTOP` 的会话（SSH/X 转发、纯 X11）
+  直接用 `zenity` / `kdialog`，桌面会话里 portal 5 秒不响应也会回退。可用
+  `G3DATA_FILE_DIALOG=portal|fallback` 强制选择。
+- WSLg 下程序启动时自动改走 X11；可用 `G3DATA_DISPLAY=x11|wayland` 覆盖。
+- **非交互 `wsl.exe` 会话（CI、服务方式调起）没有可用显示**：X 屏幕是 `131072×1`，程序能
+  跑起来但窗口不会出现在 Windows 桌面上。这是会话没挂载显示，不是程序问题；要肉眼验证请在
+  真实桌面终端里启动，或用离屏快照（见「测试」）。
+
+### 已知限制
+
+1. **EPS/PS 必须有外部解释器**（Ghostscript 或 ImageMagick）。PostScript 是图灵完备语言，
+   没有纯 Rust 解释器；PDF/SVG 不受影响，开箱即用。
+2. **文件对话框不能指定后缀**：GPUI Kit（`gpui-pre`）的 `PathPromptOptions` /
+   `prompt_for_new_path` 没有扩展名过滤参数，三个平台的原生对话框都没传过滤条件。程序因此
+   按扩展名决定保存格式（`.csv` / `.npy` / 其它纯文本），打开时也会校验类型；但不带后缀保存
+   时只能落到纯文本格式。
+3. **Windows 上的离屏快照只有布局、没有文字**：Windows 的文本走 DirectWrite，WGPU 离屏
+   渲染器不上传它的字形（macOS/Linux 走 cosmic-text，正常）。断言仍然有效，但判断界面文字
+   要看真实窗口。
+4. **系统里没有任何 GPUI 认识的字体时无法启动**（例如容器里只有 Liberation Sans）：
+   GPUI 的上游行为，界面文案已全部 ASCII 化，但字体回退列表本身不能为空。
+
+更细的排查记录、逐平台待补测清单和回归检查表在 [PORTING.md](PORTING.md)。
+
 ## 构建
 
 ```sh
 cd g3data-rs
 cargo build --release      # 产物：target/release/g3data-rs
-cargo test -r --lib        # 53 项单元测试（离屏快照默认跳过）
+cargo test -r --lib        # 58 项单元测试（Windows 59 项；离屏快照默认跳过）
 ```
 
 ### macOS：生成可以双击的 .app
@@ -115,7 +213,12 @@ gnome-screenshot → spectacle → flameshot → grim + slurp → scrot → maim
 需要 Rust ≥ 1.92、VS 2022 Build Tools 的「使用 C++ 的桌面开发」和 Windows SDK。`cl.exe` /
 `link.exe` 不必在 PATH，rustc 会自己找。
 
-- **`rc.exe`**：`gpui-pre` 默认 feature `windows-manifest` 需要资源编译器来嵌入清单。
+- **`rc.exe`**：两处需要资源编译器 —— `gpui-pre` 默认 feature `windows-manifest` 把应用清单
+  编进 `gpui.lib`，本仓库的 `build.rs` 把图标与版本信息编进可执行文件。SDK 装了就自动找到，
+  不在 PATH 也可以。
+- **不要自己再嵌一份 manifest**：`gpui-pre` 的清单已经包含 asInvoker、Common-Controls 6、
+  `PerMonitorV2` DPI 感知和 Windows 10 `supportedOS`。再嵌一个同名清单会链接失败
+  （`CVTRES: fatal error CVT1100: duplicate resource ... type MANIFEST`）。
 - **不需要 fxc**：旧版 `gpui 0.2.2` 用 HLSL 时需要 `GPUI_FXC_PATH` / `fxc.exe`；当前
   `gpui-pre 0.3.14` 不再编译 HLSL，构建树里没有 fxc 步骤。
 - 与 Linux 产物分开：
@@ -133,6 +236,12 @@ gnome-screenshot → spectacle → flameshot → grim + slurp → scrot → maim
 - PDF/SVG 是进程内渲染；EPS/PS 需要 Ghostscript。安装程序里的可执行名是
   `gswin64c.exe` / `gswin32c.exe`，程序会在 PATH 和 `%ProgramFiles%\gs\*\bin` 里查找它们
   （也接受 `gs.exe`）。
+- **打包**：`.\scripts\make-windows-app.ps1` 生成免安装目录与 `.zip`
+  （`-NoBuild` 只打包、`-NoZip` 不压缩、`-Features gpui-fast` 打可选引擎、`-Offline` 用本地
+  依赖缓存），脚本会自检 GUI 子系统和版本资源。产物没有签名，见上文 SmartScreen 说明。
+- **`cargo test -r --test snapshot` 需要一个额外的 dev-dependency**（`Cargo.toml` 里
+  `gpui-pre-wgpu`）：GPUI 平台层在 Windows 上没有提供离屏渲染器，测试自己建一个 WGPU
+  renderer。没有它这个测试会 panic（`no HeadlessRenderer configured`）。
 
 ## 图标与桌面集成
 
@@ -151,34 +260,24 @@ gnome-screenshot → spectacle → flameshot → grim + slurp → scrot → maim
 | `assets/icons/hicolor/<N>x<N>/apps/g3data-rs.png` | freedesktop 图标主题，16…512 |
 | `assets/g3data-rs.desktop` | 应用菜单项：`Icon=g3data-rs`、`Exec=g3data-rs %f`、`StartupWMClass=g3data-rs` |
 
-### Windows：让 .exe 带上图标
+### Windows：.exe 的图标与版本信息（已自动嵌入）
 
 资源管理器、任务栏和 Alt+Tab 读的是可执行文件里**嵌进去**的资源，光把 `.ico` 放在旁边不够。
-两条路：
+本项目的 `build.rs` 已经做了这件事：Windows 目标下它生成一份 `.rc`，把 `assets/g3data.ico`
+和一个 `VERSIONINFO`（文件版本、产品名、GPL-2.0-or-later 版权）编进 `g3data-rs.exe`。
+装完可以这样确认：
 
-- 用 Inno Setup / NSIS 之类打包时直接引用 `assets/g3data.ico`（安装包的快捷方式图标）。
-- 想让 `g3data-rs.exe` 本身带图标，在 `build.rs` 里编译资源。项目默认**不**做这件事：它会给
-  macOS/Linux 的 `cargo build` 增加一个只在 Windows 上才用得上的构建依赖，出问题也更难查。
-  需要时自行添加：
+```powershell
+[System.Diagnostics.FileVersionInfo]::GetVersionInfo(".\g3data-rs.exe") |
+    Select-Object FileVersion, ProductName, FileDescription
+```
 
-  ```rust
-  // build.rs
-  fn main() {
-      if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-          let mut res = winresource::WindowsResource::new();
-          res.set_icon("assets/g3data.ico");
-          res.compile().expect("compile Windows resources");
-      }
-  }
-  ```
+macOS / Linux 上 `build.rs` 编译成空操作（用 `CARGO_CFG_TARGET_OS` 判断目标，而不是
+`#[cfg(windows)]`——`build.rs` 是给**宿主机**编译的，交叉编译时后者不成立），所以不用为它装
+任何额外依赖。应用清单（DPI 感知、Common-Controls 6）由 `gpui-pre` 提供，本项目**不**重复嵌入：
+同名资源会链接失败。
 
-  ```toml
-  [target.'cfg(windows)'.build-dependencies]
-  winresource = "0.1"
-  ```
-
-  注意用 `CARGO_CFG_TARGET_OS` 判断而不是 `#[cfg(windows)]`：`build.rs` 是给**宿主机**编译的，
-  `#[cfg(windows)]` 在 Linux 上交叉编译 Windows 目标时不会成立。
+如果要用安装包（Inno Setup / NSIS），它们也可以直接引用 `assets/g3data.ico` 作为快捷方式图标。
 
 ### Linux：生成带图标的 AppDir / AppImage
 
@@ -238,6 +337,8 @@ Windows 上开箱可用：
 | SVG | 内建 `resvg` / `usvg` | 无 |
 | PS / EPS | 依次尝试 `gs` → `magick` / `convert` → `sips` | 需要 `ghostscript` 或 `imagemagick` |
 
+Windows 上 `convert` 会跳过系统目录里的同名磁盘工具（见下文细节）。
+
 内建渲染失败时（文件损坏、用了不支持的 PDF 特性）才会退回到下面这张外部转换器表，用第一个成功的：
 
 | 格式 | 依次尝试 |
@@ -282,9 +383,17 @@ Windows 上装完 Ghostscript 不用手动配 `PATH`：程序会在 `%ProgramFil
   不含 Homebrew 的 `/opt/homebrew/bin`，Ghostscript / ImageMagick 会被误判成"没装"，
   于是静默退化到 `sips`。程序因此会额外在常见安装前缀（Apple Silicon / Intel Homebrew、
   MacPorts、Linuxbrew）里查找转换器，双击启动和终端启动看到的是同一套工具。
-- 出错时会区分两种情况：**内建渲染失败且一个外部转换器都没装** → 提示该装哪个；
-  **装了但渲染失败**（文件损坏、用了转换器不支持的特性）→ 提示文件可能有问题。
-- 中转用的 PNG 写在系统临时目录，解码进内存后立即删除，不留残留文件。
+- 出错时会说清楚是哪一环失败：**内置渲染器拒绝了这份文档**就给出它的原因（例如
+  `could not be parsed`），再提示可以装什么外部转换器；**装了但渲染失败**会说文件可能损坏或
+  用了不支持的特性。只看到「no converter was found」说明一个外部转换器都没找到。
+- **PDF/SVG 不写任何临时文件**：内置渲染直接把 PNG 编进内存，解码也在内存里完成。所以在
+  `%TEMP%` 不可写、或容器里 `/tmp` 只读的环境下，PDF/SVG 照样能打开（这是修过的一个真实
+  问题：早期版本会把 PNG 写到系统临时目录，写不进去就把 PDF/SVG 全判成失败，而 PNG/JPG
+  不受影响）。只有外部转换器（Ghostscript、`pdftocairo` 等）仍需临时文件，成功后会立刻读回
+  内存并删除。
+- Windows 上 ImageMagick 6 的 `convert` 与系统自带的 `C:\Windows\System32\convert.exe`
+  （FAT→NTFS 磁盘工具）同名，程序会跳过后者，不会把 EPS 交给磁盘工具再把「没装 Ghostscript」
+  误报成「文件损坏」。
 
 ## 运行
 
@@ -422,19 +531,22 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
   12 px 一致；按钮再显式补到原版的 23 px 行高与左右 8 px 内边距。**不要**把 rem 设成 12：
   那会让 `text_sm` 掉到 10.5 px、`text_xs` 掉到 9 px，是之前菜单/复选框过小的原因。
   仍然自绘的只有图像视口本身：图片、控制点/数据点标记、缩放镜和滚动条，这些都是纯画布内容。
-- 打开/保存使用系统原生对话框（macOS 的 NSSavePanel、Linux 的 XDG portal），原生对话框
-  不支持附加控件。原版放在"打开图像"对话框里的 **Scale image** 输入框已去掉：它做的
-  重采样与 View zoom 完全等价（同一个位置、同一张图，看到的像素一样），留着只会让两套
-  缩放互相干扰。缩放统一由 View zoom 负责，左栏底下给了 `−` `+` `Fit` 三个按钮，键盘
-  快捷键和鼠标滚轮同样可用。命令行 `-s` 仍按原版语义在打开时缩放位图。
+- 打开/保存使用系统原生对话框（macOS 的 `NSOpenPanel`/`NSSavePanel`、Windows 的
+  `IFileDialog`、Linux 的 XDG portal 或 zenity/kdialog），原生对话框不支持附加控件。原版放在
+  "打开图像"对话框里的 **Scale image** 输入框已去掉：它做的重采样与 View zoom 完全等价
+  （同一个位置、同一张图，看到的像素一样），留着只会让两套缩放互相干扰。缩放统一由 View
+  zoom 负责，左栏底下给了 `−` `+` `Fit` 三个按钮，键盘快捷键和鼠标滚轮同样可用。命令行
+  `-s` 仍按原版语义在打开时缩放位图。
 - 去掉了原版的 **Value errors / Include errors** 导出列：导出现在只有 `x y` 两列，`-e`
   选项一并移除。那个误差估计本身没有丢——它被用来定表格里小数该留几位（见上文「View」），
   因为"这个读数能信到哪一位"正是它唯一可靠的用途；把它当数据误差写进文件反而会误导。
 - 全屏使用系统原生全屏，而不是 GTK 的无边框最大化。
 - 文件对话框没有扩展名过滤（原版用 `gdk_pixbuf` 支持的格式过滤，GPUI 的
-  `prompt_for_paths` 没有提供扩展名/UTI 参数）；解码使用 `image` crate，支持
-  png/jpeg/gif/bmp/tiff/webp/ico/pnm/tga，另外可通过外部转换器打开
-  pdf/ps/eps/svg（见上文「矢量图」）。
+  `prompt_for_paths` 没有提供扩展名/UTI 参数，三个平台的原生对话框也都没传过滤条件）；
+  解码使用 `image` crate，支持 png/jpeg/gif/bmp/tiff/webp/ico/pnm/tga，另外可通过外部转换器
+  打开 pdf/ps/eps/svg（见上文「矢量图」）。因为对话框不会替用户补后缀，保存格式按**扩展名**
+  决定：`.csv` 带表头、`.npy` 是 NumPy float64 数组、其它一律是原版的空格分隔文本——所以
+  不带后缀保存得到的是纯文本，这是可以与原版对齐的行为，不是丢失格式。
 - 原版打开图片固定 1:1 显示，也没有缩放；这一版首次打开时自动缩放到适合窗口，并支持
   `Ctrl/Cmd`+滚轮、`+`/`-`/`0` 缩放，矢量图放大时还会自动提高渲染分辨率。原版也没有
   拖放打开和"点完控制点自动聚焦数值框"，这两项是新增的。
@@ -461,15 +573,17 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 ## 测试
 
 ```sh
-cargo test -r --lib            # 53 项单元测试
-cargo clippy -r --all-targets  # 零警告
+cargo test -r --lib            # 58 项单元测试（Windows 59 项）
+cargo clippy -r --all-targets  # 零警告（换 Rust 版本后要重跑，lint 会变）
 ```
 
 `src/model.rs` 中的数值逻辑（`CalcPointValue` 双线性插值、对数轴、`%g`/`%.5f`
 格式化、读数用的科学计数法、数值表格的两种显示格式、复制用的制表符文本、`sscanf("%lf")`
 前缀解析、排序（含表格行「值 + 源索引」的排序）、按扩展名选择导出格式）有单元测试，用来保证与 C 版本结果一致；`src/vector.rs`
-有矢量格式识别、参数替换、转换器探测、Windows Ghostscript 可执行名，以及**进程内渲染**
-（用仓库里的 `tests/example_figure.pdf` 和一个临时 SVG，检查分辨率随 dpi 提高）的测试；
+有矢量格式识别、参数替换、转换器探测、Windows Ghostscript 可执行名、Windows 系统目录里的
+同名磁盘工具不会被当成 ImageMagick、错误文案的第一句必须是内置渲染器的原因、**进程内渲染**
+（用仓库里的 `tests/example_figure.pdf` 和一个临时 SVG，检查分辨率随 dpi 提高）以及
+「渲染一页不会在临时目录留下文件」的测试；
 `src/image_doc.rs` 有透明底合成到白底、内存解码（无路径图像、缩放、坏数据）的测试；
 `src/clipboard_image.rs` 用一段手写的 2×2 DIB 测试剪贴板位图解码（含自下而上的行序）；
 `src/screenshot.rs` 的结果分类改用纯值 `Run`，因此在没有 `sh` 的 Windows 上也能跑；
@@ -477,18 +591,24 @@ cargo clippy -r --all-targets  # 零警告
 系统截图仍然依赖外部工具，不做自动化测试。
 
 `tests/snapshot.rs` 是离屏界面测试：它用 GPUI 的 headless 平台和平台离屏渲染（macOS 用
-Metal、Linux 用 WGPU）打开真实窗口、模拟点击/按键，并把每一帧存成 PNG，用来在看不到屏幕
-的环境（CI、无显示器的会话）里检查界面。不设 `G3DATA_SNAPSHOT_DIR` 时它什么都不做；
-测试必须 `harness = false` 在平台主线程运行：
+Metal、Linux 用 WGPU、Windows 自己建一个 WGPU renderer）打开真实窗口、模拟点击/按键，并把
+每一帧存成 PNG，用来在看不到屏幕的环境（CI、无显示器的会话）里检查界面。不设
+`G3DATA_SNAPSHOT_DIR` 时它什么都不做；测试必须 `harness = false` 在平台主线程运行：
 
 ```sh
 G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test -r --test snapshot
 ```
 
+Windows：`G3DATA_SNAPSHOT_DIR="$env:TEMP\g3shots"`。两个前置条件：Linux 需要可用的
+Vulkan（WSL 里是 lavapipe）；**系统剪贴板里不要放图片**——`keys-*` 场景用「粘贴空剪贴板会弹
+提示」来证明快捷键到了处理函数，剪贴板里已有图时该场景会打印 `keys: skipped` 并跳过。
+
 它依次渲染空窗口、带图片的窗口、三份菜单、About/错误对话框、五种输入格式（PNG / JPEG /
 PDF / SVG / EPS，后者需要系统里的 Ghostscript）、Values 表格窗口，并断言「Help > About 打开
 对话框」「Ctrl/⌘+Shift+V 触发粘贴动作」「View 打开表格窗口」「每种格式都能打开、不弹错误
-对话框」，以及连续 resize 后固定元素不移动。
+对话框」「View zoom 的 `-` 和 `+` 两个按钮一样大」，以及连续 resize 后固定元素不移动。
+Windows 上这些断言同样全部通过，但 PNG 里**没有文字**（见上文「已知限制」第 3 条），所以它
+不能当 Windows 的文字回归基线。
 
 构建时还可以按需切换到 GPUI Kit 的另一套引擎（`gpui-fast`），代码与导入完全不变：
 
@@ -498,7 +618,7 @@ cargo run --release --features gpui-fast      # 直接用
 ```
 
 `cargo test -r --features gpui-fast --lib` 与同一套快照在 macOS / Linux 上均通过，且 Linux
-的 35 张快照与默认引擎逐字节相同；Windows 未测。
+的 35 张快照与默认引擎逐字节相同；Windows、WSL 未测。
 
 测试用的示例图 `tests/example_figure.{png,jpg,pdf,svg,eps}` 由 `tests/make_example_figure.py`
 （matplotlib）生成，脚本会把文件写到当前目录，所以要在 `tests/` 里运行：
@@ -514,9 +634,9 @@ cd tests && python3 make_example_figure.py
 | `src/main.rs` | 薄入口：只调用 `g3data_rs::run()` |
 | `src/lib.rs` | 命令行解析、GPUI 应用启动、窗口与快捷键绑定（`init()` 供测试复用同一套初始化） |
 | `src/model.rs` | 数值计算与格式化（误差估计保留，但只用于决定表格小数位数；含 txt/csv/npy 输出与单元测试） |
-| `src/image_doc.rs` | 图像解码与按比例缩放（文件与内存字节两条入口；矢量文档先经 `vector` 光栅化） |
-| `src/file_dialog.rs` | Linux 文件对话框回退：无桌面会话或 portal 超时时用 `zenity` / `kdialog` |
-| `src/vector.rs` | PDF / SVG 的进程内光栅化（hayro / resvg），PostScript/EPS 走外部转换器，默认 150 dpi |
+| `src/image_doc.rs` | 图像解码与按比例缩放（文件与内存字节两条入口；矢量页从渲染出的 PNG **字节**解码，不落地） |
+| `src/file_dialog.rs` | Linux 文件对话框回退：无桌面会话或 portal 超时时用 `zenity` / `kdialog`（唯一能加 `--file-filter` 的地方） |
+| `src/vector.rs` | PDF / SVG 的进程内光栅化（hayro / resvg，输出到内存），PostScript/EPS 走外部转换器，默认 150 dpi；转换器查找、错误文案 |
 | `src/clipboard_image.rs` | Windows 剪贴板 `CF_DIB` / `CF_DIBV5` 读取（GPUI 只认 PNG 等格式） |
 | `src/screenshot.rs` | 一键截图的平台适配（macOS `screencapture` / Linux 桌面截图工具探测） |
 | `src/window_view.rs` | 主视图：布局、鼠标/键盘交互、菜单、滚动、拖放、自适应缩放、输出 |
@@ -528,6 +648,8 @@ cd tests && python3 make_example_figure.py
 | `src/actions.rs` | 菜单动作定义 |
 | `scripts/make-macOS-app.sh` | 打包 macOS 应用（`dist/g3data-rs.app`） |
 | `scripts/make-linux-app.sh` | 生成 Linux AppDir / tar.gz / 可选 AppImage，或 `--install` 安装图标与 `.desktop` |
+| `scripts/make-windows-app.ps1` | 生成 Windows 免安装目录与 `.zip`，并自检 GUI 子系统与版本资源（不签名） |
+| `build.rs` | Windows 目标下把 `assets/g3data.ico` 与 `VERSIONINFO` 编进可执行文件；其它平台是空操作 |
 | `scripts/make-icon.swift` | 生成应用图标 `assets/g3data.icns`（macOS） |
 | `scripts/make-platform-icons.sh` | 从 `.icns` 采样出 Windows `.ico` 与 Linux 图标 |
 | `assets/g3data.ico` | Windows 图标（16…256） |
@@ -541,10 +663,5 @@ cd tests && python3 make_example_figure.py
 - [LICENSE](LICENSE)：GPL 第 2 版全文
 - [LICENSE-GPLv3](LICENSE-GPLv3)：GPL 第 3 版全文
 
-选择 `-or-later` 有两个原因：与上游 g3data 源码头部的声明（"either version 2 …
-or any later version"）保持一致；以及本项目依赖的 GPUI Kit（`gpui-pre`、
-`gpui-base`、`gpui-component` 等）采用 **Apache-2.0** 许可，而 Apache-2.0 与
-GPLv2 不兼容、与 GPLv3 兼容，所以分发包含这些依赖的二进制时按 GPLv3 合规。
-
-原始 GTK2 版 g3data（作者 J. Frantz、P. Novak）同样以 GPL 第 2 版（或更新版本）发布；
+原始 GTK2 版 g3data（作者 J. Frantz、P. Novak）以 GPL 第 2 版（或更新版本）发布；
 本重写版是在其基础上完成的衍生作品。

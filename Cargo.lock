@@ -2161,9 +2161,12 @@ dependencies = [
 name = "g3data-rs"
 version = "0.2.0"
 dependencies = [
+ "anyhow",
  "clap",
  "clipboard-win",
+ "embed-resource",
  "gpui-kit",
+ "gpui-pre-wgpu",
  "hayro",
  "image",
  "resvg 0.45.1",

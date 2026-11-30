@@ -44,6 +44,12 @@ const MIN_VIEW_ZOOM: f32 = 0.02;
 const MAX_VIEW_ZOOM: f32 = 8.0;
 /// Multiplier applied by one zoom step (menu item, ⌘+ / ⌘-, or one wheel notch).
 const ZOOM_STEP: f32 = 1.25;
+/// Width of the `-` / `+` buttons under "View zoom".
+///
+/// Both are set explicitly so they match: a content-sized button is as wide as
+/// its label, and `-` is about half the width of `+` in every UI font, which
+/// made the pair look misaligned (the minus button visibly narrower).
+const ZOOM_BUTTON_WIDTH: f32 = 26.0;
 /// Ceiling for a re-rendered page: 64 megapixels is 256 MB once decoded.
 const MAX_DETAIL_PIXELS: f64 = 64_000_000.0;
 /// Ceiling for the resolution itself, past which a page gains nothing.
@@ -174,19 +180,17 @@ impl G3dataView {
 
         let mut control = ControlPoints::default();
         let mut entry_enabled = [false; 4];
-        for index in 0..4 {
-            if let Some(value) = options.control_point_coords[index] {
-                control.values[index] = value;
+        for (index, value) in options.control_point_coords.iter().enumerate() {
+            if let Some(value) = value {
+                control.values[index] = *value;
                 control.filled[index] = true;
                 entry_enabled[index] = true;
             }
         }
 
-        for index in 0..4 {
-            let text = options.control_point_coords[index]
-                .map(format_number)
-                .unwrap_or_default();
-            entries[index].update(cx, |entry, cx| entry.set_value(text, window, cx));
+        for (entry, value) in entries.iter().zip(options.control_point_coords.iter()) {
+            let text = value.map(format_number).unwrap_or_default();
+            entry.update(cx, |entry, cx| entry.set_value(text, window, cx));
         }
 
         let mut this = Self {
@@ -1795,11 +1799,16 @@ impl G3dataView {
                             .child(theme::read_only_field(format!("{percent} %"))),
                     )
                     .child(
+                        // Both zoom buttons get the same explicit width. A
+                        // content-sized button takes its width from the label,
+                        // and a hyphen is roughly half as wide as a plus in
+                        // every proportional UI font, so the pair ended up
+                        // looking lopsided (the minus noticeably narrower).
                         Button::new("zoom-out")
                             .label("-")
                             .small()
                             .h(px(23.))
-                            .px_2()
+                            .w(px(ZOOM_BUTTON_WIDTH))
                             .disabled(!active)
                             .on_click(cx.listener(|this, _event, _window, cx| {
                                 this.zoom_by(1.0 / ZOOM_STEP, None, cx)
@@ -1810,7 +1819,7 @@ impl G3dataView {
                             .label("+")
                             .small()
                             .h(px(23.))
-                            .px_2()
+                            .w(px(ZOOM_BUTTON_WIDTH))
                             .disabled(!active)
                             .on_click(cx.listener(|this, _event, _window, cx| {
                                 this.zoom_by(ZOOM_STEP, None, cx)
