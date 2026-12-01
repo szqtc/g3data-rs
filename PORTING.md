@@ -15,8 +15,8 @@
 | --- | --- | --- | --- |
 | macOS | ✅ 零本项目警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01 复跑，含方向键准星） | ✅ `.app` 可启动；PNG/JPEG/PDF/SVG/EPS 正常；颜色正确；Open/Save、剪贴板图片实机确认。⚠️ 未签名 `.app` 从网络下载会被 Gatekeeper 拦（见 P2-9） |
 | Linux / X11 | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01 新代码复测） | ✅ 真实窗口，五种格式正常；菜单为 `Ctrl+…`；X11 剪贴板图片、zenity 回退、ASCII 字体验证通过 |
-| WSL2 / Ubuntu 24.04 | ✅ 零警告 | ✅ 58/58 + 快照 35 张（旧代码；新代码 61/61 未复测；含 EPS，`gs` 可用） | 🟡 进程可启动并持续运行；**WSLg 显示没挂到非交互会话**（X 屏幕 131072×1），窗口无法肉眼确认，见 §4.3 |
-| Windows 11 | ✅ 零警告（2026-12-01 复跑） | ✅ 59/59 + 离屏快照 33 张（旧代码；新代码 62/62 未复测；EPS 跳过，无 Ghostscript；快照**不含文字**，见 P2-7） | ✅ GUI 子系统；PDF/SVG 进程内渲染（不依赖 `%TEMP%`，见 P2-12）；`CF_DIB` 粘贴实机验证；200% 缩放下界面清晰；无框选截图。⚠️ 未签名 `.exe` 被 SmartScreen 拦（见 P2-9） |
+| WSL2 / Ubuntu 24.04 | ✅ 零警告 | ✅ **61/61** + 快照 40 张（2026-12-01 晚复跑，含 EPS 与方向键准星） | 🟡 进程可启动并持续运行；**WSLg 显示没挂到非交互会话**（X 屏幕 131072×1），窗口无法肉眼确认，见 §4.3 |
+| Windows 11 | ✅ 零警告（2026-12-01 复跑） | ✅ **62/62** + 离屏快照 38 张（2026-12-01 晚复跑，含方向键准星；EPS 跳过，无 Ghostscript；快照**不含文字**，见 P2-7） | ✅ GUI 子系统；PDF/SVG 进程内渲染（不依赖 `%TEMP%`，见 P2-12）；`CF_DIB` 粘贴实机验证；200% 缩放下界面清晰；无框选截图。⚠️ 未签名 `.exe` 被 SmartScreen 拦（见 P2-9） |
 
 - 测试数不是三平台都相同：`the_windows_disk_utility_is_never_used_as_imagemagick` 是
   `cfg(windows)`，所以新代码下 Windows **62**、macOS/Linux/WSL **61**。写 CI 断言时别把总数
@@ -135,9 +135,17 @@ sudo apt install build-essential pkg-config clang libclang-dev \
   `gpui-pre-platform::current_headless_renderer()` 在 Windows 返回 `Ok(None)`，缺了它会
   panic `no HeadlessRenderer configured`。即使装上，Windows 离屏渲染**只画布局不画文字**
   （P2-7），看字形要用真实窗口。
-- 打包：`.\scripts\make-windows-app.ps1`（`-NoBuild` / `-NoZip` / `-Features gpui-fast` /
-  `-Offline`），产出 `dist\g3data-rs-<version>-windows-<arch>\` 与同名 `.zip`。脚本会自检
-  `Windows GUI` 子系统与 `VERSIONINFO`，但**不签名**。
+- 打包：`.\scripts\make-windows-app.cmd`（推荐）或 `.\scripts\make-windows-app.ps1`
+  （`-NoBuild` / `-NoZip` / `-Features gpui-fast` / `-Offline`），产出
+  `dist\g3data-rs-<version>-windows-<arch>\` 与同名 `.zip`。脚本会自检 `Windows GUI` 子系统与
+  `VERSIONINFO`，但**不签名**。
+- **`.ps1` 在默认策略下跑不起来**：Windows 客户端默认执行策略是 `Restricted`，加载前就拒绝
+  所有 `.ps1`（与 MOTW 无关），报「因为在此系统上禁止运行脚本」。`.cmd` 包装器用
+  `-ExecutionPolicy Bypass` 只放行那一个子进程，所以两条路都行：
+  `powershell -ExecutionPolicy Bypass -File .\scripts\make-windows-app.ps1`，或
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`（只放开本地脚本，不需要管理员）。
+  若 `Get-ExecutionPolicy -List` 里 `MachinePolicy` 非 `Undefined`（域策略强制），命令行参数
+  会被覆盖，只能找管理员。
 - **下载来的 `.exe` 会被 SmartScreen 拦**（P2-9）：这是签名/信誉问题，不是程序坏了。自己
   编译的副本没有 Mark-of-the-Web，双击不弹；从浏览器/IM/网盘拿到解压后会弹。
 - **原生文件对话框没有类型过滤、也不补后缀**（P2-13）：保存时用户写 `data` 就会得到
@@ -188,6 +196,13 @@ sudo apt install build-essential pkg-config clang libclang-dev \
    但标题栏是灰的（别的 App 激活）时，方向键根本到不了程序，准星不会出现；这时指针消失是
    系统/当前 App 的行为（多见于辅助功能「打字时隐藏指针」），不是本程序。测准星功能要先点一下
    窗口让它激活。
+10. **打包脚本是 `.ps1`，默认策略不让跑**：`Get-ExecutionPolicy` 为 `Restricted` 时报
+    「因为在此系统上禁止运行脚本」，用 `.\scripts\make-windows-app.cmd`（内部走
+    `-ExecutionPolicy Bypass -File`）或 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`。
+    与文件是否来自网络无关；`MachinePolicy` 非 `Undefined` 时命令行参数会被域策略覆盖。
+11. **`.cmd` 必须 CRLF + 纯 ASCII**：仓库里其它文件是 LF/UTF-8，但 `.cmd` 交给 `cmd.exe` 解析，
+    LF 换行和中文注释会让它把 `rem` 注释的碎片当命令执行（实测报
+    `'---' is not recognized`）。改这个文件时保持 UTF-8 无 BOM、CRLF、ASCII 正文。
 
 平台能力差异：
 
@@ -331,12 +346,12 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | 后端选择 | ⏳ | 直接启动应走 Wayland；`G3DATA_DISPLAY=x11` / `wayland` 强制切换；WSLg 仍应自动走 X11 |
 | 原生文件对话框的类型过滤（P2-13） | ⏳ 已知不支持 | ashpd 的 `OpenFileRequest`/`SaveFileRequest` 支持 `.filter(FileFilter)`，但 `gpui-pre-linux` 没调用；真实 GNOME/KDE 里应确认「能看到所有文件」「保存不自动补后缀」这两个现状，应用层按扩展名兜底即可 |
 
-**WSL2 / Ubuntu 24.04（2026-12-01 首测：Rust 1.96.0，lavapipe，12 核）**
+**WSL2 / Ubuntu 24.04（2026-12-01 首测、当晚按新代码复跑：Rust 1.96.0，lavapipe，12 核）**
 
 | 检查点 | 状态 | 怎么查 / 结论 |
 | --- | --- | --- |
-| 构建 + 58 项 | ✅ | 旧代码：`cargo build -r` 零警告（约 3 分 40 秒），`cargo test -r --lib` 58/58（Windows 专属用例在 Linux 上不计入）；新代码应为 61/61，未复跑 |
-| 快照 35 张 | ✅ | 旧代码：png/jpg/pdf/svg/eps 全部 `loaded`，菜单/Keys/Values/resize 断言全过，**文字正常**；新代码的 40 张（含方向键准星）未复跑 |
+| 构建 + 61 项 | ✅ | `cargo build -r` 零警告（53 秒），`cargo test -r --lib` **61/61**（Windows 专属用例在 Linux 上不计入） |
+| 快照 40 张 | ✅ | png/jpg/pdf/svg/eps 全部 `loaded`（`gs` 10.02.1），菜单/Keys/Values/resize 断言全过，`nudge:` 方向键准星与 `zoom:` 按钮等宽也通过，**文字正常** |
 | clippy | ✅ | `cargo clippy -r --all-targets` 零警告（修掉 2 个 `needless_range_loop`，Rust 1.96 的 clippy 会报） |
 | SVG 文字字体 | ✅ 已修 | 修复前 `svg_text_is_drawn_with_system_fonts` 失败（无 Arial/Helvetica 时通用族解析为空）；`bind_generic_families()` 修好后通过 |
 | EPS / Ghostscript | ✅ | WSL 自带 `/usr/bin/gs`，`format-eps` 通过；这条同时验证了「外部转换器写文件 → 立刻读回内存 → 删除」的新路径 |
@@ -349,9 +364,9 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 | 检查点 | 状态 | 怎么查 / 结论 |
 | --- | --- | --- |
-| 当前 59 项 / 构建 | ✅ 旧代码 | `cargo build -r` 4 分 19 秒、零警告；`cargo test -r --lib` 59/59（含 DBus/Ghostscript 命名/`CF_DIB` 单测，以及新增的转换器、错误文案与临时目录用例）。新代码为 62/62（加 3 个方向键准星单测），未复跑 |
+| 当前 62 项 / 构建 | ✅ | `cargo build -r` 52 秒、零警告；`cargo test -r --lib` **62/62**（新增 3 个方向键准星单测：`arrow_nudges_move_one_image_pixel_and_stop_at_the_edges`、`arrow_nudge_steps_are_visible_at_every_zoom`、`a_click_follows_the_nudged_crosshair`）。2026-12-01 晚按 §4.1 全量复跑 |
 | clippy | ✅ | 零警告。修掉 `clipboard_image.rs` 的 `clippy::manual_find`（只在 Windows 编译，Linux 看不到） |
-| 离屏快照 | 🟡 | 之前 panic（`no HeadlessRenderer configured`）→ 已加 Windows dev-dependency 与 `headless_renderer()`，33 张 PNG 与全部断言通过；**PNG 无文字**（P2-7），EPS 因无 Ghostscript 跳过 |
+| 离屏快照 | 🟡 | 已加 Windows dev-dependency 与 `headless_renderer()`，**38 张** PNG、全部断言通过（`nudge: the arrow keys drew the crosshair…`、`zoom: the - and + buttons are both 26x23`、五种格式、菜单/Values/resize）；**PNG 无文字**（P2-7），EPS 因无 Ghostscript 跳过（Linux 是 40 张） |
 | 菜单加速键 | ✅ | 真实窗口 File 菜单为 `File / View / Help`，无 `Win+…`；Linux 快照里 `Ctrl+O`、`Ctrl+Shift+V`、`Ctrl+Shift+C` 显示正常 |
 | 原生文件对话框 / 默认目录 | ⏳ | 未点开面板（自动化会阻塞在模态框上）；`portal_timeout()` 在 Windows 返回 `None`，代码路径已由单测覆盖。**已知无类型过滤**（P2-13）：打开框能看到任意文件，保存框是 `All files (*.*)` 且不补后缀 |
 | 保存不带后缀（P2-13 的应用层兜底） | ⏳ | 在保存框里输入 `data`（不写 `.csv`）→ 应写出纯文本格式；输入 `data.csv` → CSV 头；`data.npy` → NumPy。这是唯一能拦住“对话框不补后缀”的地方 |
@@ -360,7 +375,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | 剪贴板截图（`CF_DIB`） | ✅ | `Clipboard.SetImage()` + `Ctrl+Shift+V` → `Pasted image - g3data-rs`，图正常显示（2026-12-01） |
 | EPS / Ghostscript | ⏳ | 本机未装 Ghostscript，按设计跳过；装好后应命中 `gswin64c.exe` / `gswin32c.exe` |
 | P2-4 / P2-5 / P2-6 | 🟡 | 200% 缩放下窗口、文字、图形清晰（P2-5 部分验证）；中文用户名/带空格路径、125%/150%、F11、Ctrl+滚轮、拖放仍未测 |
-| 打包（P2-2） | ✅ | `.\scripts\make-windows-app.ps1` → `dist\g3data-rs-0.2.0-windows-x86_64\` + `.zip`（约 14 MB）；`Windows GUI` 子系统；`RT_ICON`×7 / `RT_GROUP_ICON`×1 / `RT_VERSION`×1 / `RT_MANIFEST`×1 |
+| 打包（P2-2） | ✅ | `.\scripts\make-windows-app.cmd`（`-NoBuild` 等参数原样透传）或 `.ps1` → `dist\g3data-rs-0.2.0-windows-x86_64\` + `.zip`（约 14 MB）；默认 `Restricted` 策略下 `.cmd` 可用、直接跑 `.ps1` 会被拒；`Windows GUI` 子系统；`RT_ICON`×7 / `RT_GROUP_ICON`×1 / `RT_VERSION`×1 / `RT_MANIFEST`×1 |
 | 字体 | ✅ | 默认 Segoe UI；真实窗口中文/ASCII 均正常，无方块 |
 
 **三平台共同**
@@ -386,7 +401,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
   AppImage）；`--install --prefix ~/.local` 安装图标与 `.desktop`。在真实 GNOME/KDE 中确认
   图标和 `StartupWMClass`。Linux 没有 SmartScreen 类的信誉拦截，但 AppImage 往往需要
   `chmod +x`，从 zip 解压会丢可执行位。
-- Windows：`scripts\make-windows-app.ps1` 生成免安装目录与 `.zip`；manifest 由 `gpui-pre`
+- Windows：`scripts\make-windows-app.cmd`（对 `.ps1` 的启动器，绕开默认 `Restricted` 执行策略）生成免安装目录与 `.zip`；manifest 由 `gpui-pre`
   提供，`.ico` 与版本资源由 `build.rs` 嵌入（P2-2 已完成）。`-NoBuild` 只打包已编译产物，
   `-Offline` 用于没有网络的构建机。
 - **Windows 分发前必须知道的事**（P2-9）：免安装包没有签名，用户从浏览器/IM/网盘拿到 zip
@@ -418,7 +433,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | `tests/example_figure.*`、`tests/make_example_figure.py` | 快照输入与生成脚本；EPS 需要 Ghostscript |
 | `scripts/make-macOS-app.sh` | macOS 打包；支持 `--features <list>` |
 | `scripts/make-linux-app.sh` | Linux AppDir / tar.gz / 可选 AppImage；`--install` 安装图标与 `.desktop` |
-| `scripts/make-windows-app.ps1` | Windows 免安装目录 + `.zip`；自检 GUI 子系统与版本资源（签名未集成） |
+| `scripts/make-windows-app.cmd` | 上面 `.ps1` 的启动器：`-ExecutionPolicy Bypass -File`，绕开 Windows 默认 `Restricted` 策略 |\n| `scripts/make-windows-app.ps1` | Windows 免安装目录 + `.zip`；自检 GUI 子系统与版本资源（签名未集成） |
 | `scripts/make-platform-icons.sh` | 由 `.icns` 生成 Windows/Linux 图标 |
 | `assets/g3data.ico`、`assets/icons/`、`assets/g3data-rs.desktop` | Windows/Linux 图标与桌面项 |
 
@@ -437,8 +452,8 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 - **极简字体**：界面字形已 ASCII 化，SVG 通用族也已绑定实有字体；系统若没有任何 GPUI
   fallback 字体（例如只有 Liberation Sans）仍会启动 panic，属上游 `text_system` 行为，
   未 bundle 字体（P2-3）。
-- **Windows**：59 项（旧代码）、快照断言、clippy、打包已复跑（2026-12-01）；新代码 62 项与
-  含方向键准星的快照未复跑；仍未覆盖：`gpui-fast`、
+- **Windows**：62 项、快照断言（38 张，含方向键准星）、clippy、打包已复跑（2026-12-01 晚，
+  §4.1 全量）；仍未覆盖：`gpui-fast`、
   中文用户名/带空格路径（P2-4）、125%/150% 缩放与跨屏拖动（P2-5）、F11/Ctrl+滚轮/拖放
   （P2-6）、安装 Ghostscript 后的 EPS、原生 Open/Save 面板的交互（自动化会卡在模态框）。
 - **Windows 离屏快照无文字**（P2-7）：断言能证明布局与交互，但像素级文字回归只能用真实窗口

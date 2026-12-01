@@ -97,7 +97,8 @@ try {
     New-Item -ItemType Directory -Path $out -Force | Out-Null
 
     Copy-Item -LiteralPath $exe -Destination (Join-Path $out 'g3data-rs.exe')
-    foreach ($file in 'README.md', 'LICENSE', 'LICENSE-GPLv3', 'PORTING.md') {
+    # Both READMEs ship with the package: README.md is English, README.zh-CN.md Chinese.
+    foreach ($file in 'README.md', 'README.zh-CN.md', 'LICENSE', 'LICENSE-GPLv3', 'PORTING.md') {
         $source = Join-Path $root $file
         if (Test-Path -LiteralPath $source) {
             Copy-Item -LiteralPath $source -Destination $out
