@@ -38,8 +38,10 @@ built, tested and packaged on every push (see *Added* → Continuous integration
   (`G3DATA_DISPLAY=wayland|x11` overrides), and clears an empty `DBUS_SESSION_BUS_ADDRESS` so zbus
   falls back to `$XDG_RUNTIME_DIR/bus` instead of failing with `address error: invalid address`.
 - **Continuous integration**: `.github/workflows/build.yml` builds and tests Linux x86-64, Windows
-  x86-64 and macOS (Apple Silicon and Intel), packages each platform, uploads the packages and, on
-  a `v*` tag, attaches them to a GitHub release.
+  x86-64 and macOS, packages each platform, uploads the packages and, on a `v*` tag, attaches them
+  to a GitHub release. Runner images are the moving `*-latest` labels (a pinned numbered macOS
+  image stops working the moment GitHub retires it), and the macOS architecture is detected at run
+  time so the package is named after whatever the runner is.
 - **New tests**: the arrow-key crosshair and `Space`/`Enter` placement, the two View-zoom buttons
   having the same size, "rendering a page leaves no file in the temp directory", the Windows system
   disk utility never being taken for ImageMagick, and the vector failure messages naming the

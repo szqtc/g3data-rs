@@ -654,8 +654,10 @@ cd tests && python3 make_example_figure.py
 
 ### 持续集成
 
-`.github/workflows/build.yml` 在四个目标上构建并测试：Linux x86-64、Windows x86-64，以及 macOS 的
-Apple Silicon 与 Intel；任何警告都会让 CI 失败（`clippy -D warnings`）。**CI 不跑离屏快照**：快照
+`.github/workflows/build.yml` 在三个目标上构建并测试：Linux x86-64、Windows x86-64 和 macOS；任何警告都会让 CI 失败
+（`clippy -D warnings`）。镜像用 `ubuntu-22.04`、`windows-latest`、`macos-latest`：写死某个
+编号的 macOS 镜像会在它退役后直接报 `The configuration 'macos-14-arm64-us-default' is not
+supported`，所以 macOS 的架构在运行时用 `uname -m` 探测，包名跟着架构走。**CI 不跑离屏快照**：快照
 需要真实 GPU 或可用的软件渲染适配器，托管 runner 无法稳定提供，所以它只是本地检查
 （`G3DATA_SNAPSHOT_DIR=… cargo test --test snapshot`，见上文），CI 里不会产生任何快照文件。
 
@@ -665,10 +667,9 @@ Apple Silicon 与 Intel；任何警告都会让 CI 失败（`clippy -D warnings`
 | --- | --- |
 | `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz`（AppDir：`AppRun`、`.desktop`、图标） |
 | `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip`（免安装目录，含 `.exe`） |
-| `macos-aarch64` | `g3data-rs-<version>-macos-aarch64.app.zip`（可直接双击的 `.app`） |
-| `macos-x86_64` | `g3data-rs-<version>-macos-x86_64.app.zip` |
+| `macos-<arch>` | `g3data-rs-<version>-macos-<arch>.app.zip`（可直接双击的 `.app`；`<arch>` 是 `aarch64` 或 `x86_64`，取决于镜像） |
 
-推 `v*` tag 会跑同一套矩阵，把这四个包挂到 GitHub release 上。macOS 的包由 GitHub 的 macOS
+推 `v*` tag 会跑同一套矩阵，把这三个包挂到 GitHub release 上。macOS 的包由 GitHub 的 macOS
 runner 构建（本地不需要 Mac），且**未签名**，下载后受 Gatekeeper 限制（见「各平台的差异」）。
 
 ## 目录结构

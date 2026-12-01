@@ -7,15 +7,22 @@
 #
 #   linux-x86_64    dist/g3data-rs-<ver>-linux-x86_64.tar.gz   (AppDir: AppRun, .desktop, icons)
 #   windows-x86_64  dist/g3data-rs-<ver>-windows-x86_64.zip    (portable folder with the .exe)
-#   macos-aarch64   dist/g3data-rs-<ver>-macos-aarch64.app.zip (double-clickable bundle)
-#   macos-x86_64    dist/g3data-rs-<ver>-macos-x86_64.app.zip
+#   macos-<arch>    dist/g3data-rs-<ver>-macos-<arch>.app.zip  (double-clickable bundle)
 #
-# The offscreen snapshot tests (`tests/snapshot.rs`) are *not* run here: they
-# need a real GPU or a working software adapter, which the hosted runners do not
+# Runner images: the macOS label is `macos-latest` on purpose. Pinning a numbered
+# image (`macos-14`, `macos-13`, …) breaks as soon as GitHub retires it, with
+# "The configuration 'macos-14-arm64-us-default' is not supported" — the image no
+# longer exists for the account. If you need a specific one, replace the label
+# with a currently supported image (e.g. `macos-15`, or `macos-15-intel` for an
+# x86_64 build) and expect to update it again after the next retirement. The
+# architecture is read at run time with `uname -m`, so the package is named after
+# whatever the image actually is.
+#
+# The offscreen snapshot tests (`tests/snapshot.rs`) are *not* run here: they need
+# a real GPU or a working software adapter, which the hosted runners do not
 # provide reliably, and on Windows their frames carry no text anyway
 # (PORTING.md P2-7). They stay a local check — `G3DATA_SNAPSHOT_DIR=… cargo test
-# --test snapshot`, see README "Testing" — so no snapshot PNGs end up in the
-# workflow.
+# --test snapshot`, see README "Testing".
 #
 # `cargo fmt --check` is deliberately not a gate: five files carry historical
 # formatting drift (PORTING.md §4.1).
@@ -48,14 +55,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # ubuntu-22.04 keeps the Linux binary's glibc requirement at 2.35; use
+          # `ubuntu-latest` if that image ever stops being offered.
           - name: linux-x86_64
             os: ubuntu-22.04
           - name: windows-x86_64
-            os: windows-2022
-          - name: macos-aarch64
-            os: macos-14
-          - name: macos-x86_64
-            os: macos-13
+            os: windows-latest
+          - name: macos
+            os: macos-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -90,6 +97,24 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "g3data-rs $version on ${{ runner.os }} / ${{ runner.arch }}"
 
+      # The macOS image decides whether this is an arm64 or an x86_64 build, so
+      # the target suffix is derived from the machine instead of a fixed label.
+      - name: Resolve target
+        id: target
+        shell: bash
+        run: |
+          if [ "${{ matrix.name }}" != "macos" ]; then
+            echo "target=${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$(uname -m)" in
+            arm64|aarch64) arch=aarch64 ;;
+            x86_64|amd64)  arch=x86_64 ;;
+            *)             arch=$(uname -m) ;;
+          esac
+          echo "target=macos-$arch" >> "$GITHUB_OUTPUT"
+          echo "macOS architecture: $arch"
+
       - name: Build
         run: cargo build --release --locked
 
@@ -117,7 +142,7 @@ jobs:
           chmod +x scripts/*.sh
           ./scripts/make-macOS-app.sh
           ditto -c -k --keepParent dist/g3data-rs.app \
-            "dist/g3data-rs-${{ steps.version.outputs.version }}-${{ matrix.name }}.app.zip"
+            "dist/g3data-rs-${{ steps.version.outputs.version }}-${{ steps.target.outputs.target }}.app.zip"
 
       - name: Package (Windows portable folder + zip)
         if: runner.os == 'Windows'
@@ -127,7 +152,7 @@ jobs:
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
-          name: g3data-rs-${{ steps.version.outputs.version }}-${{ matrix.name }}
+          name: g3data-rs-${{ steps.version.outputs.version }}-${{ steps.target.outputs.target }}
           path: |
             dist/*.zip
             dist/*.tar.gz
@@ -139,7 +164,7 @@ jobs:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - name: Collect packages
         uses: actions/download-artifact@v4

@@ -233,9 +233,11 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 
 - 快照测试必须 `harness = false` 在平台主线程运行；Linux 用 WGPU 离屏渲染，macOS 用 Metal，
   Windows 由 `tests/snapshot.rs` 自己建 `WgpuHeadlessRenderer`（P2-7）。
-- **CI 已落地**：`.github/workflows/build.yml` 在四个目标上跑「构建 + 单测 + clippy
-  （`-D warnings`）」—— Linux x86-64（`ubuntu-22.04`）、Windows x86-64（`windows-2022`）、
-  macOS `macos-14`（arm64）与 `macos-13`（x86_64）。**离屏快照只在本地跑，CI 一律跳过**：托管
+- **CI 已落地**：`.github/workflows/build.yml` 在三个目标上跑「构建 + 单测 + clippy
+  （`-D warnings`）」—— Linux x86-64（`ubuntu-22.04`）、Windows x86-64（`windows-latest`）、
+  macOS（`macos-latest`，架构由 `uname -m` 运行时探测）。**不要写死编号的 macOS 镜像**：
+  `macos-14` 退役后 job 直接报 `The configuration 'macos-14-arm64-us-default' is not
+  supported`，整个 workflow 红掉。**离屏快照只在本地跑，CI 一律跳过**：托管
   runner 没有可靠的 GPU/软件适配器，Windows 快照本身也没有文字（P2-7），硬留在 CI 里只会让
   构建随机变红，所以 CI 里不会产生快照 PNG。每个平台随后用对应脚本打包（Linux
   `AppDir`+tar.gz、Windows 免安装 zip、macOS `.app` zip）并作为 artifact 上传；推 `v*` tag 会

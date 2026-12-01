@@ -774,8 +774,11 @@ cd tests && python3 make_example_figure.py
 
 ### Continuous integration
 
-`.github/workflows/build.yml` builds and tests four targets — Linux x86-64, Windows x86-64, and
-macOS on Apple Silicon and on Intel — and fails on any warning (`clippy -D warnings`). It does
+`.github/workflows/build.yml` builds and tests three targets — Linux x86-64, Windows x86-64 and
+macOS — and fails on any warning (`clippy -D warnings`). The runner images are `ubuntu-22.04`,
+`windows-latest` and `macos-latest`; pinning a numbered macOS image breaks as soon as GitHub
+retires it (`The configuration 'macos-14-arm64-us-default' is not supported`), so the macOS
+architecture is detected at run time with `uname -m` and the package named after it. It does
 **not** run the offscreen snapshots: they need a real GPU or a working software adapter, which the
 hosted runners cannot provide reliably, so they stay a local check (`G3DATA_SNAPSHOT_DIR=… cargo
 test --test snapshot`, see above) and no snapshot files are produced in CI.
@@ -786,10 +789,9 @@ Each job then packages its own platform with the script described above and uplo
 | --- | --- |
 | `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz` (AppDir with `AppRun`, `.desktop`, icons) |
 | `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip` (portable folder with the `.exe`) |
-| `macos-aarch64` | `g3data-rs-<version>-macos-aarch64.app.zip` (double-clickable bundle) |
-| `macos-x86_64` | `g3data-rs-<version>-macos-x86_64.app.zip` |
+| `macos-<arch>` | `g3data-rs-<version>-macos-<arch>.app.zip` (double-clickable bundle; `<arch>` is `aarch64` or `x86_64` depending on the runner) |
 
-Pushing a `v*` tag runs the same matrix and attaches those four packages to a GitHub release. The
+Pushing a `v*` tag runs the same matrix and attaches those three packages to a GitHub release. The
 macOS bundles are built on GitHub's macOS runners (no local Mac needed) and are unsigned, so a
 downloaded copy is subject to Gatekeeper (see "Platform differences").
 
