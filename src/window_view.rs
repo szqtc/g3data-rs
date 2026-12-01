@@ -60,6 +60,54 @@ const MAX_DETAIL_SIDE: f64 = 12_000.0;
 const SCROLLBAR: f32 = 12.0;
 const MIN_THUMB: f32 = 24.0;
 
+/// Key context of the whole graph window.
+///
+/// The arrow-key bindings carry it, so they fire while the focus is anywhere in
+/// this window (the image, the menubar, the window root) but not in the axis
+/// entries: those bind the arrows themselves with the deeper `Input` context,
+/// which wins over this one.
+pub const WINDOW_KEY_CONTEXT: &str = "G3data";
+
+/// How far one arrow key press moves the crosshair, in image pixels.
+///
+/// One image pixel at 100 % and above. Below 100 % the image is scaled down, so
+/// a single image pixel can be less than a screen pixel and the crosshair would
+/// appear not to move; the step then grows to at least one screen pixel.
+fn nudge_step(zoom: f32) -> i32 {
+    if zoom >= 1.0 {
+        1
+    } else {
+        (1.0 / zoom.max(MIN_VIEW_ZOOM)).round().max(1.0) as i32
+    }
+}
+
+/// Move the placement crosshair by one step, clamped to the image.
+fn nudged_cursor(cursor: (i32, i32), dx: i32, dy: i32, width: u32, height: u32) -> (i32, i32) {
+    let max_x = width.saturating_sub(1) as i32;
+    let max_y = height.saturating_sub(1) as i32;
+    (
+        (cursor.0 + dx).clamp(0, max_x),
+        (cursor.1 + dy).clamp(0, max_y),
+    )
+}
+
+/// Where a click places a point.
+///
+/// Normally that is the pointer. After the arrow keys have moved the crosshair,
+/// the point follows the crosshair instead, so the pixel that was aimed at is
+/// the one recorded even though the mouse itself never moved.
+fn click_target(
+    keyboard_nudged: bool,
+    crosshair: Option<(i32, i32)>,
+    pointer: Option<(i32, i32)>,
+) -> Option<(i32, i32)> {
+    if keyboard_nudged {
+        crosshair.or(pointer)
+    } else {
+        pointer
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum ScrollDrag {
     Vertical { grab: f32 },
@@ -120,6 +168,10 @@ pub struct G3dataView {
     /// cover more than one device pixel.
     screen_scale: f32,
     cursor: Option<(i32, i32)>,
+    /// The arrow keys have moved the crosshair away from the pointer: the
+    /// crosshair is drawn, and a click places the point there instead of under
+    /// the pointer, until the mouse moves again.
+    keyboard_nudged: bool,
     status: [String; 2],
 
     viewport_bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -214,6 +266,7 @@ impl G3dataView {
             detail_job: false,
             screen_scale: 1.0,
             cursor: None,
+            keyboard_nudged: false,
             status: Default::default(),
             viewport_bounds: Rc::new(Cell::new(Bounds::default())),
             image_origin: Rc::new(Cell::new(point(px(0.), px(0.)))),
@@ -277,6 +330,7 @@ impl G3dataView {
         self.zoom = 1.0;
         self.fit_pending = true;
         self.cursor = None;
+        self.keyboard_nudged = false;
         self.status = Default::default();
         self.x_log = options.x_is_log;
         self.y_log = options.y_is_log;
@@ -813,6 +867,7 @@ impl G3dataView {
         self.entry_enabled = [false; 4];
         self.pending = None;
         self.cursor = None;
+        self.keyboard_nudged = false;
         self.status = Default::default();
         for index in 0..4 {
             self.set_entry_text(index, "");
@@ -1146,6 +1201,7 @@ impl G3dataView {
         self.scroll = point(0.0, 0.0);
         self.fit_pending = false;
         self.cursor = None;
+        self.keyboard_nudged = false;
         // A page rendered at the default density looks soft once it is shown
         // at 1:1 or larger, which is exactly what happens to a figure that is
         // smaller than the window. Fetch the matching render right away instead
@@ -1162,6 +1218,29 @@ impl G3dataView {
         let metrics = self.scroll_metrics(view);
         self.scroll.x = self.scroll.x.clamp(0.0, metrics.max.x);
         self.scroll.y = self.scroll.y.clamp(0.0, metrics.max.y);
+    }
+
+    /// Where a click on the viewport places a point.
+    fn click_target(&self, position: Point<Pixels>) -> Option<(i32, i32)> {
+        click_target(
+            self.keyboard_nudged,
+            self.cursor,
+            self.point_to_image(position),
+        )
+    }
+
+    /// Place a point at an image pixel: the pending control point if one is
+    /// waiting, otherwise a data point.
+    fn place_point_at(&mut self, x: i32, y: i32, window: &mut Window, cx: &mut Context<Self>) {
+        match self.pending {
+            Some(index) => {
+                self.control.image[index] = [x, y];
+                self.entry_enabled[index] = true;
+                self.pending = None;
+                self.edit_control_value(index, window, cx);
+            }
+            None => self.points.push((x, y)),
+        }
     }
 
     fn point_to_image(&self, position: Point<Pixels>) -> Option<(i32, i32)> {
@@ -1246,22 +1325,14 @@ impl G3dataView {
                     }
                 }
 
-                let Some((x, y)) = self.point_to_image(position) else {
+                let Some((x, y)) = self.click_target(position) else {
                     return;
                 };
 
-                match self.pending {
-                    Some(index) => {
-                        self.control.image[index] = [x, y];
-                        self.entry_enabled[index] = true;
-                        self.pending = None;
-                        self.edit_control_value(index, window, cx);
-                    }
-                    None => self.points.push((x, y)),
-                }
+                self.place_point_at(x, y, window, cx);
             }
             MouseButton::Middle => {
-                let Some((x, y)) = self.point_to_image(position) else {
+                let Some((x, y)) = self.click_target(position) else {
                     return;
                 };
                 if let Some(index) = (0..2).find(|index| !self.control.is_set(*index)) {
@@ -1271,7 +1342,7 @@ impl G3dataView {
                 }
             }
             MouseButton::Right => {
-                let Some((x, y)) = self.point_to_image(position) else {
+                let Some((x, y)) = self.click_target(position) else {
                     return;
                 };
                 if let Some(index) = (2..4).find(|index| !self.control.is_set(*index)) {
@@ -1283,7 +1354,11 @@ impl G3dataView {
             _ => {}
         }
 
-        self.cursor = self.point_to_image(position);
+        // A click that used the crosshair leaves it in place; moving the mouse
+        // is what hands control back to the pointer.
+        if !self.keyboard_nudged {
+            self.cursor = self.point_to_image(position);
+        }
         self.refresh_status();
         cx.notify();
     }
@@ -1320,14 +1395,16 @@ impl G3dataView {
                 }
             }
             self.cursor = self.point_to_image(event.position);
+            self.keyboard_nudged = false;
             self.refresh_status();
             cx.notify();
             return;
         }
 
         let cursor = self.point_to_image(event.position);
-        if cursor != self.cursor {
+        if cursor != self.cursor || self.keyboard_nudged {
             self.cursor = cursor;
+            self.keyboard_nudged = false;
             self.refresh_status();
             cx.notify();
         }
@@ -1365,6 +1442,96 @@ impl G3dataView {
         self.scroll.y -= delta.y / px(1.0);
         self.clamp_scroll();
         cx.notify();
+    }
+
+    /// Move the placement crosshair one image pixel.
+    ///
+    /// Returns whether the key belongs to the image: even at the image edge the
+    /// key is consumed, so it neither scrolls the view nor moves the caret.
+    fn nudge(&mut self, dx: i32, dy: i32, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(doc) = self.doc.as_ref() else {
+            return false;
+        };
+        let (width, height) = (doc.width, doc.height);
+        // While a nudge sequence is running the crosshair is authoritative;
+        // otherwise start from where the pointer actually is. That also keeps
+        // the key from being consumed (and the pointer hidden) when the mouse
+        // is not over the image at all, where there is no crosshair to show.
+        let start = if self.keyboard_nudged {
+            self.cursor
+        } else {
+            self.point_to_image(window.mouse_position())
+        };
+        let Some((x, y)) = start else {
+            return false;
+        };
+        let step = nudge_step(self.zoom);
+        let next = nudged_cursor((x, y), dx * step, dy * step, width, height);
+        self.cursor = Some(next);
+        self.refresh_status();
+        // GPUI hides the system pointer as soon as an action consumes a
+        // keystroke; the drawn crosshair takes over until the mouse moves.
+        // Always repaint, even when the crosshair is already at the edge, so
+        // the pointer never disappears without the crosshair.
+        self.keyboard_nudged = true;
+        cx.notify();
+        true
+    }
+
+    fn nudge_left(&mut self, _: &actions::NudgeLeft, window: &mut Window, cx: &mut Context<Self>) {
+        if self.nudge(-1, 0, window, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    fn nudge_right(
+        &mut self,
+        _: &actions::NudgeRight,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.nudge(1, 0, window, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    fn nudge_up(&mut self, _: &actions::NudgeUp, window: &mut Window, cx: &mut Context<Self>) {
+        if self.nudge(0, -1, window, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    fn nudge_down(&mut self, _: &actions::NudgeDown, window: &mut Window, cx: &mut Context<Self>) {
+        if self.nudge(0, 1, window, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Space / Enter: drop a point where the crosshair is.
+    ///
+    /// Only an active nudge sequence has a crosshair, so without one the keys
+    /// are left alone for whatever has focus.
+    fn place_point(&mut self, _: &actions::PlacePoint, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.keyboard_nudged {
+            return;
+        }
+        // A value entry can still hold focus while the crosshair is active; the
+        // keys belong to the text field there.
+        let focused = window.focused(cx);
+        if self
+            .entries
+            .iter()
+            .any(|entry| Some(entry.read(cx).focus_handle(cx)) == focused)
+        {
+            return;
+        }
+        let Some((x, y)) = self.cursor else {
+            return;
+        };
+        self.place_point_at(x, y, window, cx);
+        self.refresh_status();
+        cx.notify();
+        cx.stop_propagation();
     }
 
     fn on_image_key_down(
@@ -1705,9 +1872,18 @@ impl G3dataView {
                     .gap_3()
                     .selected_index(Some(selected))
                     .children([
-                        Radio::new("sort-none").small().label("None"),
-                        Radio::new("sort-x").small().label("By X"),
-                        Radio::new("sort-y").small().label("By Y"),
+                        Radio::new("sort-none")
+                            .small()
+                            .text_size(px(theme::OPTION_FONT_SIZE))
+                            .label("None"),
+                        Radio::new("sort-x")
+                            .small()
+                            .text_size(px(theme::OPTION_FONT_SIZE))
+                            .label("By X"),
+                        Radio::new("sort-y")
+                            .small()
+                            .text_size(px(theme::OPTION_FONT_SIZE))
+                            .label("By Y"),
                     ])
                     .on_change(cx.listener(|this, index, _window, cx| {
                         let ordering = match *index {
@@ -1900,6 +2076,8 @@ impl G3dataView {
         let control = self.control;
         let points = self.points.clone();
         let highlight = self.highlight;
+        let cursor = self.cursor;
+        let nudged = self.keyboard_nudged;
         let viewport_bounds = self.viewport_bounds.clone();
         let image_origin = self.image_origin.clone();
         let x_log = self.x_log;
@@ -1973,6 +2151,21 @@ impl G3dataView {
                                     2,
                                 );
                             }
+
+                            // While the arrow keys are nudging, the system
+                            // pointer is hidden and this crosshair shows where
+                            // the next click will land: the centre of the pixel
+                            // under it.
+                            if nudged {
+                                if let Some((x, y)) = cursor {
+                                    let center = origin
+                                        + point(
+                                            px((x as f32 + 0.5) * zoom),
+                                            px((y as f32 + 0.5) * zoom),
+                                        );
+                                    theme::paint_crosshair(window, bounds, center);
+                                }
+                            }
                         });
 
                         paint_scrollbars(
@@ -2026,6 +2219,7 @@ without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
 PURPOSE.  See the GNU General Public License for more details.";
 
         const G3DATA_URL: &str = "https://github.com/pn2200/g3data";
+        const G3DATA_RS_URL: &str = "https://github.com/szqtc/g3data-rs";
 
         window.open_dialog(cx, move |dialog, _window, _cx| {
             dialog
@@ -2056,8 +2250,19 @@ PURPOSE.  See the GNU General Public License for more details.";
                                 ),
                         )
                         .child(Label::new(
-                            "g3data-rs (this GPUI rewrite) by Whale-chan, Z.-Q. Shen",
+                            "g3data-rs (this GPUI Kit rewrite) by Whale-chan, Z.-Q. Shen",
                         ))
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .child(Label::new("Project page:"))
+                                .child(
+                                    Link::new("about-g3data-rs-home")
+                                        .href(G3DATA_RS_URL)
+                                        .child(G3DATA_RS_URL),
+                                ),
+                        )
                         .child(Separator::horizontal())
                         .child(
                             Label::new(license)
@@ -2282,7 +2487,7 @@ impl Render for G3dataView {
             .text_size(px(theme::FONT_SIZE))
             .text_color(theme::text_hsla())
             .track_focus(&self.focus)
-            .key_context("G3data")
+            .key_context(WINDOW_KEY_CONTEXT)
             // Dropping an image file anywhere on the window opens it.
             .on_drop(
                 cx.listener(|this, paths: &gpui::ExternalPaths, _window, cx| {
@@ -2342,6 +2547,11 @@ impl Render for G3dataView {
                     this.set_control_pending(3, cx)
                 }),
             )
+            .on_action(cx.listener(Self::nudge_left))
+            .on_action(cx.listener(Self::nudge_right))
+            .on_action(cx.listener(Self::nudge_up))
+            .on_action(cx.listener(Self::nudge_down))
+            .on_action(cx.listener(Self::place_point))
             .child(self.menubar())
             .child(body)
     }
@@ -2564,6 +2774,38 @@ fn paint_scrollbars(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrow_nudge_steps_are_visible_at_every_zoom() {
+        assert_eq!(nudge_step(1.0), 1);
+        assert_eq!(nudge_step(2.0), 1);
+        assert_eq!(nudge_step(8.0), 1);
+        assert_eq!(nudge_step(0.5), 2);
+        assert_eq!(nudge_step(0.25), 4);
+        assert_eq!(nudge_step(0.02), 50);
+    }
+
+    #[test]
+    fn arrow_nudges_move_one_image_pixel_and_stop_at_the_edges() {
+        assert_eq!(nudged_cursor((10, 10), -1, 0, 100, 50), (9, 10));
+        assert_eq!(nudged_cursor((10, 10), 0, 1, 100, 50), (10, 11));
+        assert_eq!(nudged_cursor((0, 0), -1, -1, 100, 50), (0, 0));
+        assert_eq!(nudged_cursor((99, 49), 1, 1, 100, 50), (99, 49));
+        assert_eq!(nudged_cursor((5, 5), 1, 0, 0, 0), (0, 0));
+    }
+
+    /// A click follows the crosshair once the arrow keys have moved it, and
+    /// the pointer otherwise.
+    #[test]
+    fn a_click_follows_the_nudged_crosshair() {
+        let pointer = Some((40, 20));
+        let crosshair = Some((39, 20));
+        assert_eq!(click_target(false, crosshair, pointer), pointer);
+        assert_eq!(click_target(true, crosshair, pointer), crosshair);
+        // Without a crosshair there is nothing to nudge, so the pointer wins.
+        assert_eq!(click_target(true, None, pointer), pointer);
+        assert_eq!(click_target(true, None, None), None);
+    }
 
     #[test]
     fn clipboard_text_is_not_an_image() {

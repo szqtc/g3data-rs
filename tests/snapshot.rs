@@ -23,7 +23,8 @@ use std::sync::Arc;
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
     point, px, size, AnyWindowHandle, AppContext as _, Bounds, HeadlessAppContext, Modifiers,
-    MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, Point, WindowBounds, WindowOptions,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Point, WindowBounds,
+    WindowOptions,
 };
 
 use g3data_rs::model::LoadOptions;
@@ -65,6 +66,7 @@ fn main() {
     menus_and_dialogs(&dir);
     keyboard_shortcuts(&dir);
     zoom_buttons_are_the_same_size();
+    arrow_keys_nudge(&dir);
     example_formats(&dir);
     values_window(&dir);
     resize_stability(&dir);
@@ -231,6 +233,172 @@ fn keyboard_shortcuts(dir: &Path) {
         "the paste shortcut must reach the view's action handler"
     );
     println!("keys: the paste shortcut reached the action handler");
+}
+
+/// Arrow keys move the placement crosshair one image pixel at a time.
+///
+/// After a nudge the crosshair is drawn and a click lands on it instead of on
+/// the pointer; moving the mouse hands control back to the pointer. The
+/// crosshair crosses the grey band below the image, where nothing else is
+/// drawn, so a dark pixel in that row is proof that it exists.
+fn arrow_keys_nudge(dir: &Path) {
+    let Some(image) = sample_image() else {
+        println!("skipped: no tests/example_figure.png next to the crate");
+        return;
+    };
+    let mut cx = context();
+    let window = open_graph_window(&mut cx, Some(InitialImage::Path(image)), 940., 790.);
+    render(&mut cx, window, dir, "nudge-0-start");
+    render(&mut cx, window, dir, "nudge-0-fit");
+
+    move_pointer(&mut cx, window, point(px(600.), px(400.)));
+    let before = dark_columns_in_row(&mut cx, window, 700.);
+    render(&mut cx, window, dir, "nudge-1-pointer");
+
+    press_key(&mut cx, window, "left");
+    press_key(&mut cx, window, "left");
+    let nudged = dark_columns_in_row(&mut cx, window, 700.);
+    render(&mut cx, window, dir, "nudge-2-crosshair");
+
+    assert!(
+        before.is_empty(),
+        "no crosshair is drawn before the arrow keys are used: {before:?}"
+    );
+    assert!(
+        !nudged.is_empty(),
+        "the arrow keys must draw the placement crosshair"
+    );
+
+    // Moving the mouse gives control back to the pointer and removes it.
+    move_pointer(&mut cx, window, point(px(600.), px(400.)));
+    let after_move = dark_columns_in_row(&mut cx, window, 700.);
+    assert!(
+        after_move.is_empty(),
+        "moving the mouse must hide the crosshair again: {after_move:?}"
+    );
+
+    // With the pointer outside the image there is nothing to nudge, so the keys
+    // must not start a crosshair (and must not hide the pointer).
+    move_pointer(&mut cx, window, point(px(120.), px(300.)));
+    press_key(&mut cx, window, "left");
+    let off_image = dark_columns_in_row(&mut cx, window, 700.);
+    assert!(
+        off_image.is_empty(),
+        "no crosshair when the pointer is outside the image: {off_image:?}"
+    );
+
+    // Space and Enter drop a point where the crosshair is, without a click.
+    // The only accessible evidence is the marker itself: the read-only count
+    // field is plain text and does not appear in the accessibility tree, while
+    // every data point draws a pure-red 6x6 outline that the sample image does
+    // not contain.
+    let before_points = marker_pixels(&mut cx, window);
+    move_pointer(&mut cx, window, point(px(600.), px(400.)));
+    press_key(&mut cx, window, "left");
+    press_key(&mut cx, window, "space");
+    let after_space = marker_pixels(&mut cx, window);
+    assert!(
+        after_space > before_points,
+        "Space must place a point at the crosshair ({before_points} -> {after_space} red pixels)"
+    );
+
+    // Separate the second point so the two markers cannot overlap, then place
+    // it with Enter.
+    for _ in 0..10 {
+        press_key(&mut cx, window, "right");
+    }
+    press_key(&mut cx, window, "enter");
+    let after_enter = marker_pixels(&mut cx, window);
+    assert!(
+        after_enter > after_space,
+        "Enter must place a second point at the crosshair ({after_space} -> {after_enter} red pixels)"
+    );
+    render(&mut cx, window, dir, "nudge-3-placed");
+
+    println!("nudge: the arrow keys drew the crosshair and the pointer took it back");
+}
+
+/// Move the pointer over the window without pressing anything.
+fn move_pointer(cx: &mut HeadlessAppContext, window: AnyWindowHandle, at: Point<gpui_kit::Pixels>) {
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: at,
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            }),
+            cx,
+        );
+    })
+    .expect("the window is open");
+}
+
+/// Press one key with no modifiers.
+fn press_key(cx: &mut HeadlessAppContext, window: AnyWindowHandle, key: &str) {
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_keystroke(
+            gpui_kit::Keystroke {
+                modifiers: Modifiers::default(),
+                key: key.to_string(),
+                key_char: None,
+            },
+            cx,
+        );
+    })
+    .expect("the window is open");
+}
+
+/// Columns of one logical row that are darker than the viewport grey.
+///
+/// The headless renderer draws at the window's scale factor, so the logical
+/// row and the column range of the image viewport are converted through it.
+fn dark_columns_in_row(cx: &mut HeadlessAppContext, window: AnyWindowHandle, y: f32) -> Vec<u32> {
+    cx.advance_clock(std::time::Duration::from_millis(300));
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .expect("the window is open");
+    let image = cx
+        .capture_screenshot(window)
+        .expect("offscreen rendering must be available");
+    let scale = cx
+        .update_window(window, |_, window, _| window.scale_factor())
+        .expect("the window is open");
+    let row = (y * scale) as u32;
+    // Inside the image viewport: right of the left panel, left of the
+    // scrollbar, and below the image itself.
+    let first = (260.0 * scale) as u32;
+    let last = (900.0 * scale) as u32;
+    (first..last)
+        .filter(|x| {
+            let pixel = image.get_pixel(*x, row).0;
+            pixel[0] < 100 && pixel[1] < 100 && pixel[2] < 100
+        })
+        .collect()
+}
+
+/// Pure-red pixels inside the image viewport: one data-point marker draws a
+/// few dozen of them, and the sample image contains none.
+fn marker_pixels(cx: &mut HeadlessAppContext, window: AnyWindowHandle) -> usize {
+    cx.advance_clock(std::time::Duration::from_millis(300));
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .expect("the window is open");
+    let image = cx
+        .capture_screenshot(window)
+        .expect("offscreen rendering must be available");
+    let scale = cx
+        .update_window(window, |_, window, _| window.scale_factor())
+        .expect("the window is open");
+    let first = (260.0 * scale) as u32;
+    let last = (900.0 * scale) as u32;
+    let mut count = 0;
+    for y in 0..image.height() {
+        for x in first..last {
+            let pixel = image.get_pixel(x, y).0;
+            if pixel[0] == 255 && pixel[1] == 0 && pixel[2] == 0 {
+                count += 1;
+            }
+        }
+    }
+    count
 }
 
 /// Every advertised input format must open from a file. The fixtures are the

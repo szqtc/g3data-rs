@@ -60,15 +60,15 @@ Windows 11。Wayland 只做了代码路径与构建层面的准备，没有真�
 
 | 平台 | 构建 | 自动化测试 | 界面 / 运行 | 打包 |
 | --- | --- | --- | --- | --- |
-| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ 53/53 + 离屏快照（2026-11-30；之后新增 5 个用例，应为 **58/58**，未复跑） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
-| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ 53/53 + 离屏快照（同上，应为 **58/58**，未复跑） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
+| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **60/60** + 离屏快照 39 张（2026-12-01 复跑，含方向键微调） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
+| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ 53/53 + 离屏快照（旧代码；新代码应为 **60/60**，未复跑） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
-| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **58/58** + 快照 35 张（含 EPS，装 `gs` 即可） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
-| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **59/59** + 离屏快照 33 张（无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.ps1` |
+| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ 58/58 + 快照 35 张（旧代码；新代码 60/60 与 39 张未复跑） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
+| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ 59/59 + 离屏快照 33 张（旧代码；新代码 61/61 未复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.ps1` |
 
 测试数为什么不一样：`the_windows_disk_utility_is_not_used_as_imagemagick` 只在 Windows 上编译
-（它检查 `%SystemRoot%\System32\convert.exe` 不会被当成 ImageMagick），所以 Windows 是 59、
-其余平台是 58。写 CI 断言时不要写死同一个总数。
+（它检查 `%SystemRoot%\System32\convert.exe` 不会被当成 ImageMagick），所以新代码下 Windows
+是 61、其余平台是 60。写 CI 断言时不要写死同一个总数。
 
 ### 各平台的差异
 
@@ -124,7 +124,7 @@ Windows 11。Wayland 只做了代码路径与构建层面的准备，没有真�
 ```sh
 cd g3data-rs
 cargo build --release      # 产物：target/release/g3data-rs
-cargo test -r --lib        # 58 项单元测试（Windows 59 项；离屏快照默认跳过）
+cargo test -r --lib        # 60 项单元测试（Windows 61 项；离屏快照默认跳过）
 ```
 
 ### macOS：生成可以双击的 .app
@@ -417,13 +417,15 @@ Full Screen `F11`）、Help（About）。三个左栏面板常驻，没有隐藏
 | 操作 | 效果 |
 | --- | --- |
 | 左键点图 | 记录一个数据点（或放下待定的控制点） |
+| `方向键`（鼠标停在图上时） | 微调取点准星：100 % 及以上每次 1 个图像像素，缩小时每次至少 1 个屏幕像素；准星出现后左键落在准星上而不是鼠标位置，移动鼠标即恢复。轴值输入框有焦点时方向键仍是移动光标 |
+| `空格` / `回车`（准星已激活） | 在准星位置取一个点，等价于左键点准星，不用碰鼠标；控制点待定时则落下那个控制点 |
 | 中键点图 | 依次放置 X1、X2 控制点 |
 | 右键点图 | 依次放置 Y1、Y2 控制点 |
 | `Alt+1 … Alt+4` | 待定要放置的控制点 |
 | 把图片或矢量文档拖进窗口 | 空窗口直接打开该文件；已有图像时新开一个窗口 |
 | `Ctrl/Cmd+Shift+V` / File > Paste Image | 把剪贴板里的图片作为新图像打开 |
 | `Ctrl/Cmd+Shift+C` / File > Capture Screen… | 调系统截图工具框选屏幕，松开鼠标后直接开始抠点 |
-| 滚轮 / 方向键 / `PageUp`、`PageDown` / `Home` | 滚动图像 |
+| 滚轮 / `Shift`+`方向键` / `PageUp`、`PageDown` / `Home` | 滚动图像（不带 `Shift` 的方向键用于微调准星） |
 | `Ctrl/Cmd` + 滚轮 | 以光标为中心放大 / 缩小（1 % – 800 %） |
 | `Ctrl/Cmd` + `+` / `-` / `0` | 放大 / 缩小 / 回到“整张图可见” |
 | 拖动滚动条 | 滚动图像；点击滚动条空白处翻页 |
@@ -524,6 +526,9 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
   12 px 一致；按钮再显式补到原版的 23 px 行高与左右 8 px 内边距。**不要**把 rem 设成 12：
   那会让 `text_sm` 掉到 10.5 px、`text_xs` 掉到 9 px，是之前菜单/复选框过小的原因。
   仍然自绘的只有图像视口本身：图片、控制点/数据点标记、缩放镜和滚动条，这些都是纯画布内容。
+  单选按钮（`None` / `By X` / `By Y`、`Scientific` / `General`）的文字再比标题小一档
+  （`OPTION_FONT_SIZE` = 11 px），让 `Sort data:`、`Format:`、`Sort output points` 这些标题
+  保持视觉主位。
 - 打开/保存使用系统原生对话框（macOS 的 `NSOpenPanel`/`NSSavePanel`、Windows 的
   `IFileDialog`、Linux 的 XDG portal 或 zenity/kdialog），原生对话框不支持附加控件。原版放在
   "打开图像"对话框里的 **Scale image** 输入框已去掉：它做的重采样与 View zoom 完全等价
@@ -546,6 +551,10 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 - 原版 X/Y 读数固定 `%.5f`，极小/极大值会退化成 `0.00000` 或很长的数字；这一版在
   `1e-4 ≤ |v| < 1e6` 之外改用科学计数法（见上文）。导出的数据文件仍是原版的 `%.12g`，未改动。
 - 原版把 GdkPixbuf 直接画到绘图区，透明像素会露出窗口背景；这一版先合成到白底。
+- 新增**方向键微调取点位置**：鼠标停在图上时，按方向键移动准星（100 % 及以上每次 1 个图像
+  像素，缩小时每次至少 1 个屏幕像素；系统指针会临时隐藏，图上显示一条细十字准星），左键或
+  空格/回车都在准星位置落点，不用碰鼠标，移动鼠标即恢复；滚动图像改用 `Shift`+方向键。
+  适合先粗调再逐像素对准数据点中心。
 - 原版没有"只关图片不关窗口"的操作；这一版在 File 菜单加了 **Close Image**，清空图像与全部
   标定/取点后保留窗口，方便接着处理下一张图。Zoom area 也加了一道半透明十字准线，横竖贯穿
   取景框，交点正是光标所指的像素，配合原有的红色中心标记更容易对准数据点。
@@ -566,7 +575,7 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 ## 测试
 
 ```sh
-cargo test -r --lib            # 58 项单元测试（Windows 59 项）
+cargo test -r --lib            # 60 项单元测试（Windows 61 项）
 cargo clippy -r --all-targets  # 零警告（换 Rust 版本后要重跑，lint 会变）
 ```
 
@@ -596,10 +605,11 @@ Windows：`G3DATA_SNAPSHOT_DIR="$env:TEMP\g3shots"`。两个前置条件：Linux
 Vulkan（WSL 里是 lavapipe）；**系统剪贴板里不要放图片**——`keys-*` 场景用「粘贴空剪贴板会弹
 提示」来证明快捷键到了处理函数，剪贴板里已有图时该场景会打印 `keys: skipped` 并跳过。
 
-它依次渲染空窗口、带图片的窗口、三份菜单、About/错误对话框、五种输入格式（PNG / JPEG /
-PDF / SVG / EPS，后者需要系统里的 Ghostscript）、Values 表格窗口，并断言「Help > About 打开
-对话框」「Ctrl/⌘+Shift+V 触发粘贴动作」「View 打开表格窗口」「每种格式都能打开、不弹错误
-对话框」「View zoom 的 `-` 和 `+` 两个按钮一样大」，以及连续 resize 后固定元素不移动。
+它依次渲染空窗口、带图片的窗口、三份菜单、About/错误对话框、方向键准星、五种输入格式
+（PNG / JPEG / PDF / SVG / EPS，后者需要系统里的 Ghostscript）、Values 表格窗口，并断言
+「Help > About 打开对话框」「Ctrl/⌘+Shift+V 触发粘贴动作」「View 打开表格窗口」「每种格式
+都能打开、不弹错误对话框」「View zoom 的 `-` 和 `+` 两个按钮一样大」「按方向键出现准星、
+移动鼠标后消失」，以及连续 resize 后固定元素不移动。
 Windows 上这些断言同样全部通过，但 PNG 里**没有文字**（见上文「已知限制」第 3 条），所以它
 不能当 Windows 的文字回归基线。
 
@@ -610,8 +620,8 @@ cargo run --release --features gpui-fast      # 直接用
 ./scripts/make-macOS-app.sh --features gpui-fast    # 打包成 dist/g3data-rs-gpui-fast.app
 ```
 
-`cargo test -r --features gpui-fast --lib` 与同一套快照在 macOS / Linux 上均通过，且 Linux
-的 35 张快照与默认引擎逐字节相同；Windows、WSL 未测。
+`cargo test -r --features gpui-fast --lib` 与同一套快照在 macOS 上通过（60/60，39 张快照与
+默认引擎逐字节相同）；Linux 上轮 35 张相同（新代码未复跑）；Windows、WSL 未测。
 
 测试用的示例图 `tests/example_figure.{png,jpg,pdf,svg,eps}` 由 `tests/make_example_figure.py`
 （matplotlib）生成，脚本会把文件写到当前目录，所以要在 `tests/` 里运行：

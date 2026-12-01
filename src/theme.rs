@@ -34,6 +34,11 @@ pub const POINT_MARKER: u32 = 0xff0000;
 pub const POINT_HIGHLIGHT: u32 = 0x1a73e8;
 
 pub const FONT_SIZE: f32 = 12.0;
+/// Font size of the radio labels ("None", "By X", "Scientific", ...).
+///
+/// One step below [`FONT_SIZE`] so the caption that introduces them ("Sort
+/// data:", "Format:", "Sort output points") stays the visual lead.
+pub const OPTION_FONT_SIZE: f32 = 11.0;
 
 /// Radius shared by the small controls, close to the original's square GTK
 /// widgets without looking unrendered.
@@ -234,4 +239,56 @@ pub fn paint_highlight(window: &mut Window, origin: Point<Pixels>, x: f32, y: f3
         rgb(POINT_HIGHLIGHT),
         Default::default(),
     ));
+}
+
+/// Crosshair drawn while the arrow keys move the placement point.
+///
+/// Two one-pixel lines with a gap around the target pixel, so the pixel being
+/// aimed at stays visible instead of being covered by the lines themselves. The
+/// colour is translucent, which reads over both the image and the grey viewport
+/// and never hides the curve it is helping to line up.
+pub fn paint_crosshair(window: &mut Window, clip: Bounds<Pixels>, center: Point<Pixels>) {
+    const GAP: f32 = 5.0;
+    let color = rgba(0x000000bb);
+    // One *device* pixel: a full logical pixel is two rows on a Retina display,
+    // which reads as a bar next to the thin plot lines. Snapping the start to
+    // the device grid keeps the hairline crisp instead of spreading it over two
+    // rows with antialiasing.
+    let scale = window.scale_factor().max(1.0);
+    let thin = 1.0 / scale;
+    let snap = |value: f32| (value * scale).floor() / scale;
+
+    let mut bar = |x0: f32, y0: f32, w: f32, h: f32| {
+        window.paint_quad(quad(
+            Bounds::new(point(px(x0), px(y0)), size(px(w), px(h))),
+            px(0.),
+            color,
+            px(0.),
+            transparent_black(),
+            Default::default(),
+        ));
+    };
+
+    let left = f32::from(clip.origin.x);
+    let top = f32::from(clip.origin.y);
+    let right = left + f32::from(clip.size.width);
+    let bottom = top + f32::from(clip.size.height);
+    let x = snap(f32::from(center.x));
+    let y = snap(f32::from(center.y));
+
+    let (left_end, right_start) = (x - GAP, x + GAP);
+    let (top_end, bottom_start) = (y - GAP, y + GAP);
+
+    if left_end > left {
+        bar(left, y, left_end - left, thin);
+    }
+    if right_start < right {
+        bar(right_start, y, right - right_start, thin);
+    }
+    if top_end > top {
+        bar(x, top, thin, top_end - top);
+    }
+    if bottom_start < bottom {
+        bar(x, bottom_start, thin, bottom - bottom_start);
+    }
 }

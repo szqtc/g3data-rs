@@ -1,6 +1,6 @@
 //! g3data-rs — grab data from scanned graphs.
 //!
-//! A GPUI rewrite of g3data, the GTK+ tool by J. Frantz and P. Novak
+//! A GPUI Kit rewrite of g3data, the GTK+ tool by J. Frantz and P. Novak
 //! (<https://github.com/pn2200/g3data>), keeping the interface and the digitizing
 //! math while running natively on macOS and Linux. The original's error
 //! estimate is kept, but only to decide how many decimals the values table
@@ -249,6 +249,45 @@ fn bind_keys(cx: &mut App) {
 
     let mut bindings = vec![
         KeyBinding::new("f11", actions::ToggleFullScreen, None),
+        // Arrow keys nudge the placement crosshair while the pointer is over
+        // the image. They are scoped to the graph window rather than to the
+        // viewport because the viewport does not always hold focus (a menubar
+        // button or the window root can), while the axis-value entries bind the
+        // arrows themselves with the deeper `Input` context, so the caret still
+        // moves there. Shift+arrow has no binding and keeps scrolling the view.
+        KeyBinding::new(
+            "left",
+            actions::NudgeLeft,
+            Some(window_view::WINDOW_KEY_CONTEXT),
+        ),
+        KeyBinding::new(
+            "right",
+            actions::NudgeRight,
+            Some(window_view::WINDOW_KEY_CONTEXT),
+        ),
+        KeyBinding::new(
+            "up",
+            actions::NudgeUp,
+            Some(window_view::WINDOW_KEY_CONTEXT),
+        ),
+        KeyBinding::new(
+            "down",
+            actions::NudgeDown,
+            Some(window_view::WINDOW_KEY_CONTEXT),
+        ),
+        // Space / Enter drop a point where the crosshair is, so a point can be
+        // placed without touching the mouse. Only an active nudge sequence
+        // consumes them (see `G3dataView::place_point`).
+        KeyBinding::new(
+            "space",
+            actions::PlacePoint,
+            Some(window_view::WINDOW_KEY_CONTEXT),
+        ),
+        KeyBinding::new(
+            "enter",
+            actions::PlacePoint,
+            Some(window_view::WINDOW_KEY_CONTEXT),
+        ),
         KeyBinding::new("alt-1", actions::SetControlPoint1, None),
         KeyBinding::new("alt-2", actions::SetControlPoint2, None),
         KeyBinding::new("alt-3", actions::SetControlPoint3, None),

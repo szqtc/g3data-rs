@@ -568,9 +568,18 @@ impl ValuesView {
                                     .gap_2()
                                     .selected_index(Some(sort_index))
                                     .children([
-                                        Radio::new("values-order-none").small().label("None"),
-                                        Radio::new("values-order-x").small().label("By X"),
-                                        Radio::new("values-order-y").small().label("By Y"),
+                                        Radio::new("values-order-none")
+                                            .small()
+                                            .text_size(px(theme::OPTION_FONT_SIZE))
+                                            .label("None"),
+                                        Radio::new("values-order-x")
+                                            .small()
+                                            .text_size(px(theme::OPTION_FONT_SIZE))
+                                            .label("By X"),
+                                        Radio::new("values-order-y")
+                                            .small()
+                                            .text_size(px(theme::OPTION_FONT_SIZE))
+                                            .label("By Y"),
                                     ])
                                     .on_change(cx.listener(|this, index, _window, cx| {
                                         let ordering = match *index {
@@ -592,8 +601,14 @@ impl ValuesView {
                                     .gap_2()
                                     .selected_index(Some(format_index))
                                     .children([
-                                        Radio::new("values-format-scientific").label("Scientific"),
-                                        Radio::new("values-format-general").label("General"),
+                                        Radio::new("values-format-scientific")
+                                            .small()
+                                            .text_size(px(theme::OPTION_FONT_SIZE))
+                                            .label("Scientific"),
+                                        Radio::new("values-format-general")
+                                            .small()
+                                            .text_size(px(theme::OPTION_FONT_SIZE))
+                                            .label("General"),
                                     ])
                                     .on_change(cx.listener(|this, index, _window, cx| {
                                         let format = if *index == 1 {

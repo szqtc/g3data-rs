@@ -20,6 +20,11 @@ actions!(
         SetControlPoint2,
         SetControlPoint3,
         SetControlPoint4,
+        NudgeLeft,
+        NudgeRight,
+        NudgeUp,
+        NudgeDown,
+        PlacePoint,
         Quit,
     ]
 );
