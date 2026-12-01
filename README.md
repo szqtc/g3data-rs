@@ -64,7 +64,7 @@ Windows 11。Wayland 只做了代码路径与构建层面的准备，没有真�
 | 平台 | 构建 | 自动化测试 | 界面 / 运行 | 打包 |
 | --- | --- | --- | --- | --- |
 | macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01 复跑，含方向键准星） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
-| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ 53/53 + 离屏快照（旧代码；新代码应为 **61/61**，未复跑） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
+| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01 新代码复跑） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
 | WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ 58/58 + 快照 35 张（旧代码；新代码 61/61 与 40 张未复跑） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
 | Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ 59/59 + 离屏快照 33 张（旧代码；新代码 62/62 未复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.ps1` |
@@ -624,7 +624,8 @@ cargo run --release --features gpui-fast      # 直接用
 ```
 
 `cargo test -r --features gpui-fast --lib` 与同一套快照在 macOS 上通过（61/61，40 张快照与
-默认引擎逐字节相同）；Linux 上轮 35 张相同（新代码未复跑）；Windows、WSL 未测。
+默认引擎逐字节相同）；Linux X11 新代码也通过 61/61 + 40 张，其中 About 对话框两帧与默认引擎
+各差 1 个像素（抗锯齿），其余 38 张逐字节相同；Windows、WSL 未测。
 
 测试用的示例图 `tests/example_figure.{png,jpg,pdf,svg,eps}` 由 `tests/make_example_figure.py`
 （matplotlib）生成，脚本会把文件写到当前目录，所以要在 `tests/` 里运行：

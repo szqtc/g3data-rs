@@ -14,7 +14,7 @@
 | 平台 | 构建 | 自动测试 | 界面 / 运行 |
 | --- | --- | --- | --- |
 | macOS | ✅ 零本项目警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01 复跑，含方向键准星） | ✅ `.app` 可启动；PNG/JPEG/PDF/SVG/EPS 正常；颜色正确；Open/Save、剪贴板图片实机确认。⚠️ 未签名 `.app` 从网络下载会被 Gatekeeper 拦（见 P2-9） |
-| Linux / X11 | ✅ 零警告 | ✅ 53/53 + 离屏快照（旧代码；新代码应为 **61/61**，未复测） | ✅ 真实窗口，五种格式正常；菜单为 `Ctrl+…`；X11 剪贴板图片、zenity 回退、ASCII 字体验证通过 |
+| Linux / X11 | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01 新代码复测） | ✅ 真实窗口，五种格式正常；菜单为 `Ctrl+…`；X11 剪贴板图片、zenity 回退、ASCII 字体验证通过 |
 | WSL2 / Ubuntu 24.04 | ✅ 零警告 | ✅ 58/58 + 快照 35 张（旧代码；新代码 61/61 未复测；含 EPS，`gs` 可用） | 🟡 进程可启动并持续运行；**WSLg 显示没挂到非交互会话**（X 屏幕 131072×1），窗口无法肉眼确认，见 §4.3 |
 | Windows 11 | ✅ 零警告（2026-12-01 复跑） | ✅ 59/59 + 离屏快照 33 张（旧代码；新代码 62/62 未复测；EPS 跳过，无 Ghostscript；快照**不含文字**，见 P2-7） | ✅ GUI 子系统；PDF/SVG 进程内渲染（不依赖 `%TEMP%`，见 P2-12）；`CF_DIB` 粘贴实机验证；200% 缩放下界面清晰；无框选截图。⚠️ 未签名 `.exe` 被 SmartScreen 拦（见 P2-9） |
 
@@ -23,7 +23,8 @@
   写死成同一个值。
 - Linux Wayland、真实 GNOME/KDE 桌面尚未实测；逐平台待补测项见 §4.3。
 - 可选引擎 `gpui-fast`：macOS（2026-12-01，61/61）的单元测试与全部快照断言均通过，40 张快照
-  与默认引擎逐字节相同；Linux X11 上轮通过（旧代码，35 张相同）；Windows、WSL 未测。
+  与默认引擎逐字节相同；Linux X11 新代码通过 61/61 + 40 张，但 About 对话框两帧与默认引擎
+  各差 1 个像素（抗锯齿），其余 38 张相同；Windows、WSL 未测。
 - 本机 Linux X11 还验证了 P1-7（X11 剪贴板图片）与 P2-3（ASCII 文案/极简字体）；Wayland、
   截图、F11/滚轮/拖放、原生 portal、高 DPI 仍待真实桌面复测。
 - WSL 本轮补测并修掉两处只在最小化系统上暴露的问题：SVG `<text>` 无字形（P2-3 的延伸）与
@@ -278,13 +279,14 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 ### 4.3 其他平台必须补测（交接重点）
 
-> Linux X11 上轮已验：53/53、五种格式、菜单 `Ctrl`、文件对话框 zenity 回退、X11 剪贴板图片、
-> ASCII 极简字体 UI。下表是 macOS / Linux Wayland / WSL / Windows 上**不能假设随之成立**的检查点。
-> 2026-12-01 的 Windows 与 WSL 两轮是按本节逐条走的，结论写在各自的表里。
+> Linux X11 本轮已按新代码复跑：61/61、快照 40 张、五种格式、P2-12（只读 `TMPDIR` 下 PDF/SVG）、
+> `gpui-fast`；其余界面项仍需真实 WM/Wayland。下表是 macOS / Linux Wayland / WSL / Windows 上
+> **不能假设随之成立**的检查点。2026-12-01 的 Windows 与 WSL 两轮是按本节逐条走的，结论写在
+> 各自的表里。
 >
-> **本轮之后所有平台都多出 5 个平台无关单测**（转换器查找、错误文案、临时目录）和 3 个
-> 方向键准星单测，期望值是 macOS/Linux **61**、Windows **62**。macOS 已于 2026-12-01 按本表
-> 复跑（61/61、快照 40 张、P2-12、EPS、打包、`gpui-fast`）；Linux X11 的界面部分仍未复跑，标 ⏳。
+> **所有平台都包含 5 个平台无关单测**（转换器查找、错误文案、临时目录）和 3 个方向键准星单测，
+> 期望值是 macOS/Linux **61**、Windows **62**。macOS 已于 2026-12-01 复跑；Linux X11 已补跑
+> 61/61 + 40 张。
 
 **macOS（2026-12-01 复跑 61/61 + 快照全过；界面交互项见下表）**
 
@@ -301,18 +303,19 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | Capture Screen | 🟡 | 菜单项与 `⇧⌘C` 提示已在快照中确认；有/无屏幕录制权限的实际框选未跑 |
 | 方向键微调准星 | ✅ 快照/单测 | 打开图片、鼠标停在图上按方向键：快照 `nudge-2-crosshair` 与单测通过；准星激活后按 `Space`/`Enter` 应在准星处落点（快照用纯红标记像素数验证），**系统指针是否真的隐藏需要肉眼确认**（隐藏依赖 AppKit 的 `setHiddenUntilMouseMoves`，无头环境无法验证） |
 | P1-4 / P1-5 | ⏳ | 依赖肉眼：快速拖拽窗口边缘看标题栏与中间帧 |
-| 打包 | ✅ | 加了 `build.rs` 后已重跑：`./scripts/make-MacOS-app.sh` 产出 28.0 MB bundle（`build.rs` 在 macOS 是空操作，构建零警告）；`open -n` 走 LaunchServices 启动 EPS 正常；最小 `PATH` 打开 PDF/SVG、`--features gpui-fast` 独立 bundle 均正常 |
+| 打包 | ✅ | 加了 `build.rs` 后已重跑：`./scripts/make-macOS-app.sh` 产出 28.0 MB bundle（`build.rs` 在 macOS 是空操作，构建零警告）；`open -n` 走 LaunchServices 启动 EPS 正常；最小 `PATH` 打开 PDF/SVG、`--features gpui-fast` 独立 bundle 均正常 |
 | 可选引擎 | ✅ | `cargo test -r --features gpui-fast --lib` 61/61；快照 40 张与默认引擎逐字节相同 |
 
-**Linux X11（上轮 53/53 + 快照；本轮代码有改动，需重跑）**
+**Linux X11（2026-12-01 新代码复跑：61/61 + 快照 40 张）**
 
 | 检查点 | 状态 | 怎么查 |
 | --- | --- | --- |
-| 61 项 + 快照 | ⏳ | `cargo test -r --lib` 应为 61；`G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test -r --test snapshot` 应出 40 张、五种格式全 `loaded`（EPS 需要 `gs`） |
-| 矢量错误文案 | ⏳ | 打开一个坏 PDF（`echo "%PDF-1.7 junk" > /tmp/bad.pdf`），第一句应是内置渲染器的原因；没有 `gs`/poppler 时应提示安装，而不是“文件损坏” |
-| `/tmp` 只读时也能开 PDF/SVG（P2-12） | ⏳ | 容器/沙箱里常见：`TMPDIR=/proc` 或只读挂载下启动，PDF/SVG 仍必须能开；`/tmp` 里不应留下 `g3data-rs-*.png` |
+| 61 项 + 快照 | ✅ | `cargo test -r --lib` 61/61；`G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test -r --test snapshot` 40 张、五种格式全 `loaded`（EPS 走 `gs`），方向键准星/落点断言通过 |
+| 矢量错误文案 | 🟡 单测通过 | 单测 `a_rejected_pdf_explains_the_built_in_renderer_first` 通过；实际打开坏 PDF 的对话框未点 |
+| `/tmp` 只读时也能开 PDF/SVG（P2-12） | ✅ | 用 `TMPDIR=/proc`、无 `gs` 的 PATH 跑快照：PDF/SVG 正常载入（38 张，EPS 按设计跳过）；内置渲染不写临时文件 |
 | `convert` 名冲突（P2-10） | ✅ 不适用 | Linux 上 `convert` 通常就是 ImageMagick；该修复只排除 `%SystemRoot%` 下的同名程序，Linux 不受影响。但要确认装了 ImageMagick 时 EPS 仍走 `convert` 成功（不是被误跳过） |
-| zenity/kdialog 回退 + 后缀（P2-13） | ⏳ | `XDG_CURRENT_DESKTOP` 未设置时点 Open 应直接弹 zenity；**保存不带后缀**时应落到纯文本格式。若以后想加 `--file-filter`，只能改 `src/file_dialog.rs` 这一条分支 |
+| zenity/kdialog 回退 + 后缀（P2-13） | 🟡 | 回退已复测：`XDG_CURRENT_DESKTOP` 未设置时 `Ctrl+O` 直接弹 zenity；强制 `G3DATA_FILE_DIALOG=portal` + 坏 portal 也能 5 s 后回退。**保存不带后缀**的交互仍未点 |
+| 可选引擎 `gpui-fast` | ✅ | 61/61 + 40 张快照全过；与默认引擎相比仅 About 两帧各差 1 像素（抗锯齿），其余 38 张逐字节相同 |
 | 文件对话框 / 截图 / F11 / 拖放 | ⏳ | 真实 WM 下各测一次；Wayland 相关项见下表 |
 
 **Linux Wayland（本机没有 Wayland 会话）**
@@ -423,9 +426,8 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 逐平台的补测表在 §4.3；这里只列阻塞点和当前无法下结论的项。
 
-- **Linux X11 未按新代码复跑**：新增的 5 个平台无关单测与 3 个方向键准星单测、内存渲染
-  （P2-12）、错误文案、`build.rs` 空操作，需要在 Linux X11 再跑一次 `cargo test -r --lib`
-  （应 61/61）+ 快照（应 40 张）。macOS 已于 2026-12-01 复跑，结论见 §4.3。
+- **Linux X11 已按新代码复跑**：61/61、快照 40 张、`gpui-fast`、只读 `TMPDIR` 下的 PDF/SVG
+  均通过。仍未覆盖：真实 WM 下的截图框选、F11、Ctrl+滚轮、拖放、分数缩放与原生 portal。
 - **Wayland / 真实 GNOME/KDE**：截图、窗口恢复、全屏、剪贴板图片、拖放、分数缩放、菜单图标
   全部未实测；Xephyr 验证不能替代。
 - **原生 portal 文件对话框**：X11 下已验证 zenity 回退；原生 portal 在真实 GNOME/KDE 未复测。
