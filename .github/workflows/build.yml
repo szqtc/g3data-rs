@@ -1,0 +1,158 @@
+# Build, test and package g3data-rs on all three platforms.
+#
+#   push / pull request -> build + unit tests + clippy + platform packages
+#   tag v*               -> the same, then a GitHub release with those packages
+#
+# What is produced (the thing a user can actually run):
+#
+#   linux-x86_64    dist/g3data-rs-<ver>-linux-x86_64.tar.gz   (AppDir: AppRun, .desktop, icons)
+#   windows-x86_64  dist/g3data-rs-<ver>-windows-x86_64.zip    (portable folder with the .exe)
+#   macos-aarch64   dist/g3data-rs-<ver>-macos-aarch64.app.zip (double-clickable bundle)
+#   macos-x86_64    dist/g3data-rs-<ver>-macos-x86_64.app.zip
+#
+# The offscreen snapshot tests (`tests/snapshot.rs`) are *not* run here: they
+# need a real GPU or a working software adapter, which the hosted runners do not
+# provide reliably, and on Windows their frames carry no text anyway
+# (PORTING.md P2-7). They stay a local check — `G3DATA_SNAPSHOT_DIR=… cargo test
+# --test snapshot`, see README "Testing" — so no snapshot PNGs end up in the
+# workflow.
+#
+# `cargo fmt --check` is deliberately not a gate: five files carry historical
+# formatting drift (PORTING.md §4.1).
+
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write # the release job creates a GitHub release on tags
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+          - name: windows-x86_64
+            os: windows-2022
+          - name: macos-aarch64
+            os: macos-14
+          - name: macos-x86_64
+            os: macos-13
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+
+      # gpui's build needs pkg-config and clang. No display, X server or Vulkan
+      # driver is required: the snapshots that would need them do not run here.
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config clang libclang-dev \
+            libssl-dev libzstd-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-xcb-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev \
+            libglib2.0-dev
+
+      - name: Read version
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "g3data-rs $version on ${{ runner.os }} / ${{ runner.arch }}"
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Unit tests
+        run: cargo test --release --lib --locked
+
+      - name: Clippy
+        run: cargo clippy --release --all-targets --locked -- -D warnings
+
+      # ---- packaging -----------------------------------------------------
+      # Each script packages the binary built above (none of them rebuilds into
+      # a different target directory).
+
+      - name: Package (Linux AppDir + tarball)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/make-linux-app.sh --no-build
+
+      - name: Package (macOS .app)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/make-macOS-app.sh
+          ditto -c -k --keepParent dist/g3data-rs.app \
+            "dist/g3data-rs-${{ steps.version.outputs.version }}-${{ matrix.name }}.app.zip"
+
+      - name: Package (Windows portable folder + zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cmd /c "scripts\make-windows-app.cmd -NoBuild -TargetDir target"
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: g3data-rs-${{ steps.version.outputs.version }}-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.AppImage
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Collect packages
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List packages
+        run: ls -l artifacts
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true

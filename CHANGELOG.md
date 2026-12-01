@@ -1,0 +1,109 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Entries describe user-visible behaviour;
+the platform-by-platform status and the remaining gaps live in [PORTING.md](PORTING.md).
+
+## [Unreleased]
+
+Nothing yet.
+
+## [0.3.0] - 2026-12-01
+
+Windows becomes a supported platform, alongside macOS and Linux. The three platforms are now
+built, tested and packaged on every push (see *Added* → Continuous integration).
+
+### Added
+
+- **Windows support**: the GUI subsystem build, `%ProgramFiles%\gs\*\bin` handling for Ghostscript
+  and the `CF_DIB` clipboard path are documented and covered by tests and real-machine checks.
+- **Windows packaging**: `scripts/make-windows-app.ps1` writes a portable folder and a `.zip`, and
+  `build.rs` embeds `assets/g3data.ico` plus a `VERSIONINFO` block (version, product name, licence)
+  into the executable. `scripts/make-windows-app.cmd` is a launcher for it, because a stock
+  Windows client blocks every `.ps1` under the default `Restricted` execution policy.
+- **Linux packaging**: `scripts/make-linux-app.sh` builds an AppDir, a `.tar.gz` and (when
+  `appimagetool` is present) a thin AppImage, or installs the binary, desktop entry and icons into
+  a prefix with `--install`.
+- **Keyboard nudging of the placement crosshair**: with the pointer over the image the arrow keys
+  move a crosshair (one image pixel per press at 100 % and above, at least one screen pixel when
+  zoomed out), `Space` / `Enter` drop a point at it without touching the mouse, and moving the
+  mouse hands control back. Scrolling moved to `Shift`+arrows. The Zoom area gained a translucent
+  crosshair spanning the viewport, whose intersection is the pixel under the cursor.
+- **Linux file dialogs that cannot hang**: `src/file_dialog.rs` falls back to `zenity` / `kdialog`
+  when a session has no `XDG_CURRENT_DESKTOP` (SSH, X forwarding) or the XDG portal does not answer
+  within five seconds; `G3DATA_FILE_DIALOG=portal|fallback` forces either path.
+- **WSLg and broken D-Bus sessions**: the program switches to X11 at startup under WSLg
+  (`G3DATA_DISPLAY=wayland|x11` overrides), and clears an empty `DBUS_SESSION_BUS_ADDRESS` so zbus
+  falls back to `$XDG_RUNTIME_DIR/bus` instead of failing with `address error: invalid address`.
+- **Continuous integration**: `.github/workflows/build.yml` builds and tests Linux x86-64, Windows
+  x86-64 and macOS (Apple Silicon and Intel), packages each platform, uploads the packages and, on
+  a `v*` tag, attaches them to a GitHub release.
+- **New tests**: the arrow-key crosshair and `Space`/`Enter` placement, the two View-zoom buttons
+  having the same size, "rendering a page leaves no file in the temp directory", the Windows system
+  disk utility never being taken for ImageMagick, and the vector failure messages naming the
+  built-in renderer's reason first.
+- **Bilingual documentation**: this `CHANGELOG.md`, an English `README.md`, a Chinese
+  `README.zh-CN.md`, and a rewritten `PORTING.md` (current status, per-platform caveats, regression
+  checklist, what is still untested).
+
+### Changed
+
+- Rasterising PDF/SVG now encodes straight into memory and decodes from there; only the external
+  converters still use a temporary file, which is read back and deleted immediately.
+- Vector failure messages lead with the built-in renderer's reason and then say what to install, and
+  on Windows they mention `winget install ArtifexSoftware.GhostScript`.
+- SVG text is laid out against the fonts actually installed: `sans-serif` / `serif` / `monospace`
+  are bound to real families, and the default `font_family` is one of them.
+- macOS bindings are generated with cbindgen, so the bindgen `-isysroot` workaround and the
+  `.cargo/config.toml` holding it are gone; only the Xcode command-line tools are needed.
+- `scripts/make-app.sh` was renamed to `scripts/make-macOS-app.sh`.
+- Test counts grew from 53 to 61 (Windows 62, one `cfg(windows)` case) and the offscreen snapshot
+  suite from 35 to 40 frames (38 on Windows, where EPS is skipped without Ghostscript).
+
+### Fixed
+
+- **EPS reported as "damaged" on Windows**: `%SystemRoot%\System32\convert.exe` — the FAT→NTFS disk
+  utility, which shares its name with ImageMagick 6 — was picked up as a converter, ran, failed, and
+  turned "no Ghostscript installed" into "this file could not be rendered". Converter lookup now
+  skips the Windows system directories and no longer falls back to a bare program name.
+- **PDF and SVG failed with `os error 5`** (`the rendered page could not be written: Access is
+  denied`) wherever the process could not write `%TEMP%`, while PNG/JPEG kept working.
+- **SVG `<text>` disappeared on machines without Arial/Helvetica** (a minimal Linux install with
+  only DejaVu/Liberation): the generic font families resolved to nothing, so every glyph was
+  dropped silently.
+- **Windows offscreen snapshots panicked** with `no HeadlessRenderer configured`; the test now
+  builds its own WGPU renderer (`gpui-pre-wgpu` dev-dependency). Windows frames still carry no text
+  (see PORTING.md P2-7).
+- **The `-` and `+` buttons under View zoom had different widths**, because each button sized
+  itself to its label and a hyphen is about half the width of a plus; both now use an explicit
+  width.
+- **Clippy warnings** on both toolchains in use: `clippy::manual_find` in the Windows clipboard
+  code, two `needless_range_loop`s in the view, and a needless `return` in the build script.
+- **The `keys-*` snapshot scenario failed whenever the system clipboard held an image**; it now
+  reports `keys: skipped` instead of asserting against a clipboard it does not control.
+
+### Removed
+
+- `.cargo/config.toml` (macOS bindgen SDK variables), superseded by cbindgen.
+
+## [0.2.0] - 2026-11-30
+
+First public release of the GPUI rewrite: a Rust + GPUI port of the GTK2 g3data that keeps the
+original's layout, menus, shortcuts, mouse handling and output format.
+
+- Calibrate the axes with four control points, digitize points by clicking, with the original's
+  error estimate deciding how many decimals the values table shows.
+- Bitmaps (PNG/JPEG/GIF/BMP/TIFF/WebP/ICO/PNM/TGA) as well as vector documents: PDF and SVG
+  rasterised in process (hayro / resvg), PostScript/EPS through Ghostscript.
+- Logarithmic axes, output ordering, plain-text / CSV / NumPy export, and a Values table window
+  with sorting, formatting, copy and delete.
+- Images can come from the clipboard or a screen capture as well as from a file; drag and drop,
+  Close Image, fit-to-window and zoom (wheel, `+`/`-`/`0`, vector pages re-render sharper).
+- Native dialogues, native full screen, GTK2 colours mapped onto `gpui-component`, macOS `.app`
+  bundle, and an opt-in `gpui-fast` build of the same code.
+
+[Unreleased]: https://github.com/szqtc/g3data-rs/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/szqtc/g3data-rs/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/szqtc/g3data-rs/releases/tag/v0.2.0

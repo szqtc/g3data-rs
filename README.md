@@ -2,6 +2,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+[![build](https://github.com/szqtc/g3data-rs/actions/workflows/build.yml/badge.svg)](https://github.com/szqtc/g3data-rs/actions/workflows/build.yml)
+
 ![INTERFACE.png](INTERFACE.png)
 
 `g3data-rs` is a cross-platform tool for pulling numbers out of graphs (line charts, scatter
@@ -25,8 +27,10 @@ dependency that pins `gpui`, `gpui_platform`, `gpui-base` and `gpui-component` t
 versions so they cannot drift apart.
 
 - Original g3data: by J. Frantz and P. Novak, <https://github.com/pn2200/g3data>
-- This rewrite: by Whale-chan and Z.-Q. Shen, version 0.2.0, project page
+- This rewrite: by Whale-chan and Z.-Q. Shen, version 0.3.0, project page
   <https://github.com/szqtc/g3data-rs>
+
+What changed between releases is recorded in [CHANGELOG.md](CHANGELOG.md).
 
 ## Feature comparison with the original
 
@@ -767,6 +771,27 @@ from `tests/`:
 ```sh
 cd tests && python3 make_example_figure.py
 ```
+
+### Continuous integration
+
+`.github/workflows/build.yml` builds and tests four targets — Linux x86-64, Windows x86-64, and
+macOS on Apple Silicon and on Intel — and fails on any warning (`clippy -D warnings`). It does
+**not** run the offscreen snapshots: they need a real GPU or a working software adapter, which the
+hosted runners cannot provide reliably, so they stay a local check (`G3DATA_SNAPSHOT_DIR=… cargo
+test --test snapshot`, see above) and no snapshot files are produced in CI.
+
+Each job then packages its own platform with the script described above and uploads the result:
+
+| Target | Artifact |
+| --- | --- |
+| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz` (AppDir with `AppRun`, `.desktop`, icons) |
+| `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip` (portable folder with the `.exe`) |
+| `macos-aarch64` | `g3data-rs-<version>-macos-aarch64.app.zip` (double-clickable bundle) |
+| `macos-x86_64` | `g3data-rs-<version>-macos-x86_64.app.zip` |
+
+Pushing a `v*` tag runs the same matrix and attaches those four packages to a GitHub release. The
+macOS bundles are built on GitHub's macOS runners (no local Mac needed) and are unsigned, so a
+downloaded copy is subject to Gatekeeper (see "Platform differences").
 
 ## Directory layout
 

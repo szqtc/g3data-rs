@@ -2,6 +2,8 @@
 
 **简体中文** | [English](README.md)
 
+[![build](https://github.com/szqtc/g3data-rs/actions/workflows/build.yml/badge.svg)](https://github.com/szqtc/g3data-rs/actions/workflows/build.yml)
+
 ![INTERFACE.png](INTERFACE.png)
 
 `g3data-rs` 是一个跨平台工具，用来从图形（曲线图、散点图等）中提取数值：打开一张图片，用四个
@@ -21,7 +23,9 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 `gpui_platform`、`gpui-base` 与 `gpui-component` 的版本，避免它们彼此错位。
 
 - 原版 g3data：作者 J. Frantz、P. Novak，主页 <https://github.com/pn2200/g3data>
-- 本软件 g3data-rs：作者 Whale-chan、Z.-Q. Shen，版本 0.2.0，项目主页 <https://github.com/szqtc/g3data-rs>
+- 本软件 g3data-rs：作者 Whale-chan、Z.-Q. Shen，版本 0.3.0，项目主页 <https://github.com/szqtc/g3data-rs>
+
+各版本之间的改动记在 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 与原版的功能对照
 
@@ -647,6 +651,25 @@ cargo run --release --features gpui-fast      # 直接用
 ```sh
 cd tests && python3 make_example_figure.py
 ```
+
+### 持续集成
+
+`.github/workflows/build.yml` 在四个目标上构建并测试：Linux x86-64、Windows x86-64，以及 macOS 的
+Apple Silicon 与 Intel；任何警告都会让 CI 失败（`clippy -D warnings`）。**CI 不跑离屏快照**：快照
+需要真实 GPU 或可用的软件渲染适配器，托管 runner 无法稳定提供，所以它只是本地检查
+（`G3DATA_SNAPSHOT_DIR=… cargo test --test snapshot`，见上文），CI 里不会产生任何快照文件。
+
+每个任务随后用上文对应的脚本打包自己那个平台，并上传产物：
+
+| 目标 | 产物 |
+| --- | --- |
+| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz`（AppDir：`AppRun`、`.desktop`、图标） |
+| `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip`（免安装目录，含 `.exe`） |
+| `macos-aarch64` | `g3data-rs-<version>-macos-aarch64.app.zip`（可直接双击的 `.app`） |
+| `macos-x86_64` | `g3data-rs-<version>-macos-x86_64.app.zip` |
+
+推 `v*` tag 会跑同一套矩阵，把这四个包挂到 GitHub release 上。macOS 的包由 GitHub 的 macOS
+runner 构建（本地不需要 Mac），且**未签名**，下载后受 Gatekeeper 限制（见「各平台的差异」）。
 
 ## 目录结构
 

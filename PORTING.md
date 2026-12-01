@@ -1,6 +1,6 @@
 # 跨平台移植与调试笔记（macOS / Linux / Windows）
 
-> 基线（2026-12-01）：`g3data-rs 0.2.0`、`gpui-kit 0.11`（`gpui-pre 0.3.14` /
+> 基线（2026-12-01）：`g3data-rs 0.3.0`、`gpui-kit 0.11`（`gpui-pre 0.3.14` /
 > `gpui-base 0.11` / `gpui-component 0.11`）、`image 0.25`、Clap 4、Rust ≥ 1.92。
 >
 > 已验证：macOS Apple Silicon（Rust 1.100）、Linux X11（Rust 1.100，lavapipe Vulkan）、
@@ -162,7 +162,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
 | P1-4 | macOS 快速拖拽缩放后偶尔丢失原生标题栏 | `gpui-pre-macos` live resize；应用侧 `repair_native_titlebar()` | 已加缓解：窗口重新激活或拖拽停止 300ms 后重设标题栏可见性，全屏切换 600ms 防抖。上游没有 getter 可查询隐藏状态，无法彻底修复；回归时快速拖拽窗口边缘后检查红绿灯与标题 |
 | P1-5 | macOS 拖动窗口边缘实时缩放时内容短暂被拉伸 | `gpui-pre-macos` live resize 合成 | 默认 gpui 与 `gpui-fast` 都复现，确认是 macOS 合成层行为；应用布局正常（`resize_stability` 通过）。后续只能走 macOS 图层补丁或上报上游，应用侧不要再加布局绕过 |
 | P1-7 | Linux 剪贴板图片：X11 已验证，Wayland 未测 | `src/window_view.rs` | X11 上用临时 `image/png` clipboard owner 验证：`Ctrl+Shift+V` 读图并载入为 `Pasted image`；Wayland 仍需用 `wl-copy` 复测 |
-| P2-2 | ✅ Windows 打包已补齐（2026-12-01） | `build.rs`、`scripts/make-windows-app.ps1` | `.exe` 已内嵌 `.ico`（7 个 `RT_ICON` + 1 个 `RT_GROUP_ICON`）与 `VERSIONINFO`（`0.2.0`、ProductName、GPL-2.0-or-later），清单来自 `gpui-pre`；脚本产出 `dist\g3data-rs-<ver>-windows-<arch>\` 与 `.zip`（约 14 MB），并自检子系统为 `Windows GUI` |
+| P2-2 | ✅ Windows 打包已补齐（2026-12-01） | `build.rs`、`scripts/make-windows-app.ps1` | `.exe` 已内嵌 `.ico`（7 个 `RT_ICON` + 1 个 `RT_GROUP_ICON`）与 `VERSIONINFO`（`0.3.0`、ProductName、GPL-2.0-or-later），清单来自 `gpui-pre`；脚本产出 `dist\g3data-rs-<ver>-windows-<arch>\` 与 `.zip`（约 14 MB），并自检子系统为 `Windows GUI` |
 | P2-3 | 极简字体环境 | 界面文案 + `src/vector.rs` | 可见文案已改为 ASCII（`X1` / `log10` / `>`, 不再依赖 U+2080/U+25B8）；用缺少这些字形的字体族验证无方块。**已修**：SVG `<text>` 的通用族（`sans-serif` 等）现在绑定到系统实有字体，WSL（只有 DejaVu/Liberation）也能画出刻度文字。**上游限制仍在**：系统若完全没有 GPUI fallback 列表中的字体（如只有 Liberation Sans），GPUI 仍会在启动时 panic |
 | P2-4 | Windows 路径/编码 | `src/vector.rs` `resolve_arg` / `temp_path` | 中文用户名、带空格路径、`-sOutputFile=` 拼接未实测（本轮用户名为 ASCII）；`{in}`/`{out}` 整参数走 `OsString`，但 `-sOutputFile={out}` 这类模板会经 `to_string_lossy`（临时路径为 ASCII，源路径仍是整参数），不要新增字符串拼接 |
 | P2-5 | 高 DPI | `src/window_view.rs` 的 `zoom * screen_scale` | Windows 125%/150% 与 Linux 分数缩放下，矢量重渲染时机和标记/准星对齐需确认。本轮在 200%（`AppliedDPI=192`）实机确认窗口与文字清晰、无位图拉伸（P2-2 的清单声明 `PerMonitorV2`）；125%/150% 与拖动跨屏仍未测 |
@@ -233,6 +233,13 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 
 - 快照测试必须 `harness = false` 在平台主线程运行；Linux 用 WGPU 离屏渲染，macOS 用 Metal，
   Windows 由 `tests/snapshot.rs` 自己建 `WgpuHeadlessRenderer`（P2-7）。
+- **CI 已落地**：`.github/workflows/build.yml` 在四个目标上跑「构建 + 单测 + clippy
+  （`-D warnings`）」—— Linux x86-64（`ubuntu-22.04`）、Windows x86-64（`windows-2022`）、
+  macOS `macos-14`（arm64）与 `macos-13`（x86_64）。**离屏快照只在本地跑，CI 一律跳过**：托管
+  runner 没有可靠的 GPU/软件适配器，Windows 快照本身也没有文字（P2-7），硬留在 CI 里只会让
+  构建随机变红，所以 CI 里不会产生快照 PNG。每个平台随后用对应脚本打包（Linux
+  `AppDir`+tar.gz、Windows 免安装 zip、macOS `.app` zip）并作为 artifact 上传；推 `v*` tag 会
+  建 release 并附上这四个包。CI 用 stable 工具链（本地验证过 1.96 / 1.100）。
 - **跑快照前清空剪贴板**：`keys-*` 场景用「粘贴空剪贴板会弹提示」来证明快捷键到了 action，
   而离屏平台读的是**真实系统剪贴板**，里面已有一张图时粘贴会成功、断言失败（2026-12-01 在
   Windows 上踩过：手动粘贴测试留下的图）。现在检测到剪贴板里有图会打印 `keys: skipped` 并跳过，
@@ -288,7 +295,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | 快照样例与标定坐标 | 样例在 `tests/example_figure.*`；Values 场景的 X 两点同排、Y 两点同列，表内必须是有限读数而不是 `-nan`/`-inf` |
 | 方向键微调准星 | 打开图片 → 鼠标移到图上 → 按方向键：应出现 1px 十字准星、系统指针被隐藏，点击落在准星上；移动鼠标恢复指针。绑定挂在窗口上下文 `G3data` 上（图像、菜单栏、根视图有焦点都生效），轴值输入框的 `Input` 上下文更深、仍优先，光标正常移动。步长在 100 % 及以上是 1 个图像像素，缩小时至少 1 个屏幕像素（否则准星看起来不动）。**不带 `Shift` 的方向键被准星占用，滚动改为 `Shift`+方向键**。准星激活后 `Space`/`Enter` 在准星位置落点（控制点待定时落下控制点），不用点鼠标。指针不在图像上时按键不会被消耗（不会出现“指针消失但准星没出现”），此时方向键仍然滚动。单测 `arrow_nudges_move_one_image_pixel…`、`arrow_nudge_steps_are_visible_at_every_zoom`、`a_click_follows_the_nudged_crosshair`；快照 `nudge-*` |
 | Windows release 无控制台 | 双击 `.exe` 只出窗口；`dumpbin /headers` 的 `Subsystem` 为 Windows GUI（打包脚本用 PE 头自检，2026-12-01 输出 `Windows GUI`） |
-| Windows 资源已嵌入 | `[System.Diagnostics.FileVersionInfo]::GetVersionInfo("g3data-rs.exe")` 应有 `FileVersion=0.2.0` / `ProductName=g3data-rs`；`EnumResourceNames` 应看到 `RT_ICON` / `RT_GROUP_ICON` / `RT_VERSION` / `RT_MANIFEST`（各 1 组以上） |
+| Windows 资源已嵌入 | `[System.Diagnostics.FileVersionInfo]::GetVersionInfo("g3data-rs.exe")` 应有 `FileVersion=0.3.0` / `ProductName=g3data-rs`；`EnumResourceNames` 应看到 `RT_ICON` / `RT_GROUP_ICON` / `RT_VERSION` / `RT_MANIFEST`（各 1 组以上） |
 | SVG 通用族字体 | 单测 `svg_text_is_drawn_with_system_fonts`；WSL（只有 DejaVu/Liberation）必须通过，改坏 `bind_generic_families()` 会退回“刻度文字消失” |
 | View zoom 的两个按钮等宽 | 快照测试 `zoom_buttons_are_the_same_size`（会打印 `zoom: the - and + buttons are both 26x23`）。`gpui-component` 的 `Button` 宽度跟随标签，`-` 的字宽只有 `+` 的一半，所以两个按钮必须各自显式设宽（`ZOOM_BUTTON_WIDTH`）；改回内容宽度会让这对按钮一大一小 |
 
@@ -375,7 +382,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | 剪贴板截图（`CF_DIB`） | ✅ | `Clipboard.SetImage()` + `Ctrl+Shift+V` → `Pasted image - g3data-rs`，图正常显示（2026-12-01） |
 | EPS / Ghostscript | ⏳ | 本机未装 Ghostscript，按设计跳过；装好后应命中 `gswin64c.exe` / `gswin32c.exe` |
 | P2-4 / P2-5 / P2-6 | 🟡 | 200% 缩放下窗口、文字、图形清晰（P2-5 部分验证）；中文用户名/带空格路径、125%/150%、F11、Ctrl+滚轮、拖放仍未测 |
-| 打包（P2-2） | ✅ | `.\scripts\make-windows-app.cmd`（`-NoBuild` 等参数原样透传）或 `.ps1` → `dist\g3data-rs-0.2.0-windows-x86_64\` + `.zip`（约 14 MB）；默认 `Restricted` 策略下 `.cmd` 可用、直接跑 `.ps1` 会被拒；`Windows GUI` 子系统；`RT_ICON`×7 / `RT_GROUP_ICON`×1 / `RT_VERSION`×1 / `RT_MANIFEST`×1 |
+| 打包（P2-2） | ✅ | `.\scripts\make-windows-app.cmd`（`-NoBuild` 等参数原样透传）或 `.ps1` → `dist\g3data-rs-0.3.0-windows-x86_64\` + `.zip`（约 14 MB）；默认 `Restricted` 策略下 `.cmd` 可用、直接跑 `.ps1` 会被拒；`Windows GUI` 子系统；`RT_ICON`×7 / `RT_GROUP_ICON`×1 / `RT_VERSION`×1 / `RT_MANIFEST`×1 |
 | 字体 | ✅ | 默认 Segoe UI；真实窗口中文/ASCII 均正常，无方块 |
 
 **三平台共同**
