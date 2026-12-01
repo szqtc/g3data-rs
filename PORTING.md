@@ -13,7 +13,7 @@
 
 | 平台 | 构建 | 自动测试 | 界面 / 运行 |
 | --- | --- | --- | --- |
-| macOS | ✅ 零本项目警告 | ✅ 53/53 + 离屏快照（2026-11-30 复跑；之后新增 5 项平台无关单测，应为 **58/58**，未复测） | ✅ `.app` 可启动；PNG/JPEG/PDF/SVG/EPS 正常；颜色正确；Open/Save、剪贴板图片实机确认。⚠️ 未签名 `.app` 从网络下载会被 Gatekeeper 拦（见 P2-9） |
+| macOS | ✅ 零本项目警告 | ✅ **58/58** + 离屏快照 35 张（2026-12-01 复跑） | ✅ `.app` 可启动；PNG/JPEG/PDF/SVG/EPS 正常；颜色正确；Open/Save、剪贴板图片实机确认。⚠️ 未签名 `.app` 从网络下载会被 Gatekeeper 拦（见 P2-9） |
 | Linux / X11 | ✅ 零警告 | ✅ 53/53 + 离屏快照（新增 5 项未复测，应为 **58/58**） | ✅ 真实窗口，五种格式正常；菜单为 `Ctrl+…`；X11 剪贴板图片、zenity 回退、ASCII 字体验证通过 |
 | WSL2 / Ubuntu 24.04 | ✅ 零警告 | ✅ **58/58** + 快照 35 张（含 EPS，`gs` 可用） | 🟡 进程可启动并持续运行；**WSLg 显示没挂到非交互会话**（X 屏幕 131072×1），窗口无法肉眼确认，见 §4.3 |
 | Windows 11 | ✅ 零警告（2026-12-01 复跑） | ✅ **59/59** + 离屏快照 33 张（EPS 跳过，无 Ghostscript；快照**不含文字**，见 P2-7） | ✅ GUI 子系统；PDF/SVG 进程内渲染（不依赖 `%TEMP%`，见 P2-12）；`CF_DIB` 粘贴实机验证；200% 缩放下界面清晰；无框选截图。⚠️ 未签名 `.exe` 被 SmartScreen 拦（见 P2-9） |
@@ -21,8 +21,8 @@
 - 测试数不是三平台都相同：`the_windows_disk_utility_is_never_used_as_imagemagick` 是
   `cfg(windows)`，所以 Windows **59**、macOS/Linux/WSL **58**。写 CI 断言时别把总数写死成同一个值。
 - Linux Wayland、真实 GNOME/KDE 桌面尚未实测；逐平台待补测项见 §4.3。
-- 可选引擎 `gpui-fast`：macOS 与 Linux X11 的单元测试、全部快照断言均通过，35 张快照与默认
-  引擎逐字节相同（macOS 本轮按新代码复跑）；Windows、WSL 未测。
+- 可选引擎 `gpui-fast`：macOS（2026-12-01，58/58）与 Linux X11 的单元测试、全部快照断言均通过，
+  35 张快照与默认引擎逐字节相同；Windows、WSL 未测。
 - 本机 Linux X11 还验证了 P1-7（X11 剪贴板图片）与 P2-3（ASCII 文案/极简字体）；Wayland、
   截图、F11/滚轮/拖放、原生 portal、高 DPI 仍待真实桌面复测。
 - WSL 本轮补测并修掉两处只在最小化系统上暴露的问题：SVG `<text>` 无字形（P2-3 的延伸）与
@@ -36,17 +36,9 @@
 - **Rust ≥ 1.92**（`hayro` 的 MSRV）。
 - 三个平台**不要共用 `target/`**：WSL/Linux 用默认目录，Windows 用
   `CARGO_TARGET_DIR=target-windows`；可选引擎的产物也不要和默认引擎混用同一个目录。
-- macOS 的 bindgen SDK 参数放在 `.cargo/config.toml`，变量名必须带目标三元组：
-
-  ```toml
-  [env]
-  BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_darwin = { value = "-isysroot …/MacOSX.sdk", force = false }
-  BINDGEN_EXTRA_CLANG_ARGS_x86_64_apple_darwin  = { value = "-isysroot …/MacOSX.sdk", force = false }
-  ```
-
-  bindgen 先查目标专用变量，再退到通用名；因此 Linux/Windows 构建不会读到 macOS SDK 路径。
-  `force = false` 允许用环境变量覆盖，只装 Command Line Tools 时用
-  `xcrun --show-sdk-path` 取实际 SDK。
+- macOS 只需要 Xcode Command Line Tools：绑定由 `gpui-pre-apple` 的 build script 用
+  **cbindgen**（纯 Rust，不调用 libclang）生成，不需要 bindgen，也不需要
+  `BINDGEN_EXTRA_CLANG_ARGS` 之类的环境变量。
 - 版本、依赖和 feature 以 `Cargo.toml` / `Cargo.lock` 为准，不要手动 pin 旧依赖。
 
 ### 2.2 macOS
@@ -119,9 +111,8 @@ sudo apt install build-essential pkg-config clang libclang-dev \
   `PerMonitorV2` DPI 感知、Windows 10 `supportedOS` 和 SegmentHeap；再嵌一个同名（name 1）
   清单会链接失败：`CVTRES: fatal error CVT1100: duplicate resource ... type MANIFEST, name 1`。
   要改这些设置只能改上游，或者用 `windows-manifest` feature 关掉后自己提供。
-- **已过期：`fxc.exe` / `GPUI_FXC_PATH`**。旧版 `gpui 0.2.2` 用 HLSL，需要 fxc；当前
-  `gpui-pre 0.3.14` 的构建只嵌入 Windows manifest，渲染走 `wgpu`/`naga`，依赖树里已没有 fxc
-  步骤。Windows 构建失败仍提示找不到 fxc 时，说明用的是旧 gpui 或旧文档。
+- **不需要 `fxc.exe` / `GPUI_FXC_PATH`**：构建只嵌入 Windows manifest，着色器在运行时
+  编译，依赖树里没有 fxc 步骤。
 - 独立 target 目录：
 
   ```powershell
@@ -286,24 +277,25 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 > 2026-12-01 的 Windows 与 WSL 两轮是按本节逐条走的，结论写在各自的表里。
 >
 > **本轮之后所有平台都多出 5 个平台无关单测**（转换器查找、错误文案、临时目录），期望值是
-> macOS/Linux **58**、Windows **59**；macOS 与 Linux X11 的界面部分未复跑，标 ⏳。
+> macOS/Linux **58**、Windows **59**。macOS 已于 2026-12-01 按本表复跑（58/58、快照 35 张、
+> P2-12、EPS、打包、`gpui-fast`）；Linux X11 的界面部分仍未复跑，标 ⏳。
 
-**macOS（2026-11-30 晚复跑 53/53 + 快照全过；之后代码有改动，需按本节重跑）**
+**macOS（2026-12-01 复跑 58/58 + 快照全过；界面交互项见下表）**
 
 | 检查点 | 状态 | 怎么查 |
 | --- | --- | --- |
-| 当前 58 项 + 快照 | ⏳ | `cargo test --lib` 应为 58（无 Windows 专属用例）；快照六组场景全过，`X1` / `log10` / `>`、Values 控件排版正常。**新增用例**：`a_windows_system_utility_is_not_taken_for_a_converter`、`a_rejected_pdf_explains_the_built_in_renderer_first`、`a_document_no_converter_ran_on_still_asks_for_one`、`a_failed_external_converter_keeps_the_damaged_file_wording`、`the_in_process_renderers_write_no_temporary_file` |
-| 内置渲染不再写临时文件（P2-12） | ⏳ | 打开 `tests/example_figure.pdf`、`.svg` 各一次；`ls $TMPDIR` 不应出现 `g3data-rs-*.png`。macOS 的 `TMPDIR` 指向 `$TMPDIR/…` 私有目录，正常也可写，所以这条主要防回归 |
-| EPS / PS | ⏳ | `sips` 或 Ghostscript（`gs`）任一可用即可；本轮改了「外部转换器写出文件 → 立刻读回内存 → 删除」，EPS 的这条路径必须在 macOS 复验一次 |
+| 当前 58 项 + 快照 | ✅ | `cargo test -r --lib` 58/58；快照 35 张、六组场景全过，新增的 `zoom: the - and + buttons are both 26x23` 也通过，`X1` / `log10` / `>`、Values 控件排版正常。**新增用例**：`a_windows_system_utility_is_not_taken_for_a_converter`、`a_rejected_pdf_explains_the_built_in_renderer_first`、`a_document_no_converter_ran_on_still_asks_for_one`、`a_failed_external_converter_keeps_the_damaged_file_wording`、`the_in_process_renderers_write_no_temporary_file` |
+| 内置渲染不再写临时文件（P2-12） | ✅ | 用 release 二进制分别打开 PDF/SVG/EPS，运行期间 `$TMPDIR` 没有新增 `g3data-rs-*`，退出后也无 `.png` 残留（外链 EPS 的临时文件读回后被删掉）。注：`$TMPDIR` 里有一个 2026-11-28 的旧目录 `g3data-rs-svgtext-<pid>`，是多轮前测试进程留下的残留，不在本轮产物里 |
+| EPS / PS | ✅ | 本机 `gs` 可用：快照的 `formats: eps loaded` 通过，bundle 用 `open -n … example_figure.eps` 启动正常、无错误框；「写出文件 → 读回内存 → 删除」的新路径没有留下临时文件 |
 | 原生 Open / Save As | ✅ 历史 | 实机确认正常（2026-11-30）。注意 `PORTAL_TIMEOUT`（5 s）**不能**套在 macOS/Windows 的面板上，现在 `file_dialog::portal_timeout()` 只在 Linux 返回 `Some(5 s)` |
 | Open 首次冷启动 | ✅ 已测量，非本项目代码 | 新进程第一次构造 `NSOpenPanel` 519–569 ms（第二次 130 ms），面板可见再 +60–190 ms；`NSSavePanel` 冷启动 690 ms；要消除只能在启动后预热面板（需 macOS 专属 `unsafe` FFI），当前不做 |
-| 文件对话框没有类型过滤（P2-13） | ⏳ | 保存时输入不带后缀的文件名（例如 `data`）→ 应以纯文本格式落盘，不能报错、也不能写出 `data.` 之类怪名字；打开对话框能看到非图片文件属正常（上游无过滤）。还要留意 Sequoia 双后缀 bug：`a.sql` 可能变成 `a.sql.s`，`gpui-pre-macos` 里已有 workaround，升级系统后复验 |
+| 文件对话框没有类型过滤（P2-13） | 🟡 代码核对 | `model::encode_export` 对无后缀路径走纯文本分支（`unwrap_or_default()` → `_`），单测已覆盖 `.txt`/`.CSV`/`.npy`；真正的保存框交互（含 Sequoia 双后缀 workaround）未实机点。保存时输入不带后缀的文件名（例如 `data`）→ 应以纯文本格式落盘，不能报错、也不能写出 `data.` 之类怪名字；打开对话框能看到非图片文件属正常（上游无过滤）。还要留意 Sequoia 双后缀 bug：`a.sql` 可能变成 `a.sql.s`，`gpui-pre-macos` 里已有 workaround，升级系统后复验 |
 | 未签名 `.app` 的 Gatekeeper（P2-9） | ⏳ | 把 bundle 用浏览器/网盘/邮件传到另一台机器（带 `com.apple.quarantine`）双击，应被拦；`xattr -d -r com.apple.quarantine <app>` 后能开。本机 `cargo` 产物 + `open -n` 不拦属正常 |
 | 剪贴板图片 / 文本 | ✅ | 实机确认：Preview / 浏览器复制图片后 `⌘⇧V` 能载入；无图提示使用 macOS 文案（`Control+Shift+Command+4`） |
 | Capture Screen | 🟡 | 菜单项与 `⇧⌘C` 提示已在快照中确认；有/无屏幕录制权限的实际框选未跑 |
 | P1-4 / P1-5 | ⏳ | 依赖肉眼：快速拖拽窗口边缘看标题栏与中间帧 |
-| 打包 | ✅ 历史 | `./scripts/make-macOS-app.sh` 产出 27.98 MB bundle；最小 `PATH` 打开 PDF/SVG 正常；`--features gpui-fast` 的独立 bundle 也能起；`open -n` 走 LaunchServices 正常。**加了 `build.rs` 后需重跑一次**（macOS 上它应当是空操作） |
-| 可选引擎 | ⏳ | `cargo test -r --features gpui-fast --lib` 应为 58；快照与默认引擎逐字节相同（上轮 53/53 对比过 35 张） |
+| 打包 | ✅ | 加了 `build.rs` 后已重跑：`./scripts/make-MacOS-app.sh` 产出 28.0 MB bundle（`build.rs` 在 macOS 是空操作，构建零警告）；`open -n` 走 LaunchServices 启动 EPS 正常；最小 `PATH` 打开 PDF/SVG、`--features gpui-fast` 独立 bundle 均正常 |
+| 可选引擎 | ✅ | `cargo test -r --features gpui-fast --lib` 58/58；快照 35 张与默认引擎逐字节相同 |
 
 **Linux X11（上轮 53/53 + 快照；本轮代码有改动，需重跑）**
 
@@ -401,7 +393,6 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | --- | --- |
 | `Cargo.toml` | `gpui-kit`、`resvg`/`hayro`、Windows `clipboard-win`、Windows `embed-resource`（构建脚本）、Windows `gpui-pre-wgpu`（仅在测试目标，见 P2-7）、`anyhow`（测试用的 `anyhow::Result`，全平台 dev-dependency）、`[[test]] snapshot`、`strip = true`、`gpui-fast` feature |
 | `build.rs` | Windows 下把 `assets/g3data.ico` 与 `VERSIONINFO` 编进可执行文件；manifest 由 `gpui-pre` 提供，不要重复嵌入 |
-| `.cargo/config.toml` | macOS bindgen SDK 参数，按目标三元组命名 |
 | `src/main.rs` | Windows release 使用 GUI 子系统；其余只调 `g3data_rs::run()` |
 | `src/lib.rs` | 参数解析、GPUI Kit 初始化、`select_display_backend()`、`repair_dbus_session_address()`、`bind_keys()`、开窗 |
 | `src/vector.rs` | `rasterize()`：内置 PDF/SVG 渲染（**输出到内存，不写临时文件**，P2-12）、EPS 外部工具（临时文件用完即删）、转换器探测（跳过 Windows 系统目录，P2-10；含 `gswin64c.exe` / `gswin32c.exe`）、PATH 扩展、`bind_generic_families()` 通用族字体、`failure_message()` 错误文案 |
@@ -425,8 +416,9 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 逐平台的补测表在 §4.3；这里只列阻塞点和当前无法下结论的项。
 
-- **macOS / Linux X11 未按新代码复跑**：新增的 5 个平台无关单测、内存渲染（P2-12）、错误文案、
-  `build.rs` 空操作，都需要在两处各跑一次 `cargo test -r --lib`（应 58/58）+ 快照。
+- **Linux X11 未按新代码复跑**：新增的 5 个平台无关单测、内存渲染（P2-12）、错误文案、
+  `build.rs` 空操作，需要在 Linux X11 再跑一次 `cargo test -r --lib`（应 58/58）+ 快照。
+  macOS 已于 2026-12-01 复跑，结论见 §4.3。
 - **Wayland / 真实 GNOME/KDE**：截图、窗口恢复、全屏、剪贴板图片、拖放、分数缩放、菜单图标
   全部未实测；Xephyr 验证不能替代。
 - **原生 portal 文件对话框**：X11 下已验证 zenity 回退；原生 portal 在真实 GNOME/KDE 未复测。

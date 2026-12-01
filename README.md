@@ -146,17 +146,11 @@ open dist/g3data-rs.app    # 或者直接在 Finder 里双击
 `permission denied: ./scripts/make-macOS-app.sh`，`chmod +x scripts/*.sh` 即可（仓库里的 git 记录
 本身是带可执行位的）。
 
-编译前需要注意两点：
+编译前需要注意：
 
-- 需要 Xcode 命令行工具。仓库内的 `.cargo/config.toml` 已经为 gpui 的 bindgen 步骤指定了 SDK，
-  变量名按目标三元组区分（`BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_darwin` /
-  `_x86_64_apple_darwin`），否则会报 `'dispatch/dispatch.h' file not found`。如果 SDK 不在
-  默认位置，用通用变量覆盖（`force = false` 允许环境变量优先）：
-
-  ```sh
-  export BINDGEN_EXTRA_CLANG_ARGS="-isysroot $(xcrun --show-sdk-path)"
-  ```
-
+- 需要 Xcode 命令行工具（`xcode-select --install`）。macOS 绑定由 `gpui-pre-apple` 的
+  build script 用 **cbindgen**（纯 Rust）生成，不需要 libclang，也不需要设置任何 SDK
+  环境变量。
 - gpui 默认在编译期用 `metal` 编译着色器；`gpui-kit` 的 `gpui_platform` 依赖已经启用了
   `runtime_shaders`，改为运行时编译着色器，因此只装 Xcode 命令行工具（没有完整 Xcode 与
   Metal Toolchain）也能构建。
@@ -219,8 +213,7 @@ gnome-screenshot → spectacle → flameshot → grim + slurp → scrot → maim
 - **不要自己再嵌一份 manifest**：`gpui-pre` 的清单已经包含 asInvoker、Common-Controls 6、
   `PerMonitorV2` DPI 感知和 Windows 10 `supportedOS`。再嵌一个同名清单会链接失败
   （`CVTRES: fatal error CVT1100: duplicate resource ... type MANIFEST`）。
-- **不需要 fxc**：旧版 `gpui 0.2.2` 用 HLSL 时需要 `GPUI_FXC_PATH` / `fxc.exe`；当前
-  `gpui-pre 0.3.14` 不再编译 HLSL，构建树里没有 fxc 步骤。
+- **不需要 fxc**：着色器在运行时编译，构建不依赖 `fxc.exe` / `GPUI_FXC_PATH`。
 - 与 Linux 产物分开：
 
   ```powershell
