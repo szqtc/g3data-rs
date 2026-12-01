@@ -19,7 +19,7 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 `gpui_platform`、`gpui-base` 与 `gpui-component` 的版本，避免它们彼此错位。
 
 - 原版 g3data：作者 J. Frantz、P. Novak，主页 <https://github.com/pn2200/g3data>
-- 本软件 g3data-rs：作者 Whale-chan、Z.-Q. Shen，版本 0.2.0
+- 本软件 g3data-rs：作者 Whale-chan、Z.-Q. Shen，版本 0.2.0，项目主页 <https://github.com/szqtc/g3data-rs>
 
 ## 与原版的功能对照
 
@@ -29,6 +29,7 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 | --- | --- | --- |
 | 打开位图（PNG / JPEG / GIF / BMP / TIFF / WebP / ICO / PNM / TGA） | ✅（取决于 GdkPixbuf 装了哪些 loader） | ✅ |
 | 打开矢量（PDF / SVG 进程内渲染；PS / EPS 交给 Ghostscript） | ❌ | ✅ |
+| 矢量页放大后按更高 dpi 重渲染 | ❌ | ✅ |
 | 命令行打开文件、`-w` / `-h` / `-s` 缩放 | ✅ | ✅ |
 | 拖放文件到窗口 | ❌ | ✅ |
 | 粘贴剪贴板图片（`Ctrl/Cmd+Shift+V`） | ❌ | ✅ |
@@ -36,6 +37,8 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 | 四点标定 + 轴值输入（`Alt+1`…`Alt+4`） | ✅ | ✅ |
 | 对数轴（`log10 x` / `log10 y`） | ✅ | ✅ |
 | 点击取点 + 误差估计 | ✅ | ✅ |
+| 键盘微调取点（方向键移动准星，`空格` / `回车` 落点） | ❌ | ✅ |
+| Zoom area 放大镜（跟随光标） | ✅ | ✅（新增贯穿取景框的半透明十字准线） |
 | 输出点排序（None / By X / By Y） | ✅ | ✅ |
 | 视图缩放（首帧自适应、滚轮、`+` / `-` / `0`） | ❌（固定 1:1） | ✅ |
 | 全屏 | ✅（GTK 无边框最大化） | ✅（系统原生全屏） |
@@ -60,15 +63,15 @@ Windows 11。Wayland 只做了代码路径与构建层面的准备，没有真�
 
 | 平台 | 构建 | 自动化测试 | 界面 / 运行 | 打包 |
 | --- | --- | --- | --- | --- |
-| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **60/60** + 离屏快照 39 张（2026-12-01 复跑，含方向键微调） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
-| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ 53/53 + 离屏快照（旧代码；新代码应为 **60/60**，未复跑） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
+| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01 复跑，含方向键准星） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
+| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ 53/53 + 离屏快照（旧代码；新代码应为 **61/61**，未复跑） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
-| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ 58/58 + 快照 35 张（旧代码；新代码 60/60 与 39 张未复跑） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
-| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ 59/59 + 离屏快照 33 张（旧代码；新代码 61/61 未复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.ps1` |
+| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ 58/58 + 快照 35 张（旧代码；新代码 61/61 与 40 张未复跑） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
+| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ 59/59 + 离屏快照 33 张（旧代码；新代码 62/62 未复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.ps1` |
 
 测试数为什么不一样：`the_windows_disk_utility_is_not_used_as_imagemagick` 只在 Windows 上编译
 （它检查 `%SystemRoot%\System32\convert.exe` 不会被当成 ImageMagick），所以新代码下 Windows
-是 61、其余平台是 60。写 CI 断言时不要写死同一个总数。
+是 62、其余平台是 61。写 CI 断言时不要写死同一个总数。
 
 ### 各平台的差异
 
@@ -124,7 +127,7 @@ Windows 11。Wayland 只做了代码路径与构建层面的准备，没有真�
 ```sh
 cd g3data-rs
 cargo build --release      # 产物：target/release/g3data-rs
-cargo test -r --lib        # 60 项单元测试（Windows 61 项；离屏快照默认跳过）
+cargo test -r --lib        # 61 项单元测试（Windows 62 项；离屏快照默认跳过）
 ```
 
 ### macOS：生成可以双击的 .app
@@ -575,7 +578,7 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 ## 测试
 
 ```sh
-cargo test -r --lib            # 60 项单元测试（Windows 61 项）
+cargo test -r --lib            # 61 项单元测试（Windows 62 项）
 cargo clippy -r --all-targets  # 零警告（换 Rust 版本后要重跑，lint 会变）
 ```
 
@@ -609,7 +612,7 @@ Vulkan（WSL 里是 lavapipe）；**系统剪贴板里不要放图片**——`ke
 （PNG / JPEG / PDF / SVG / EPS，后者需要系统里的 Ghostscript）、Values 表格窗口，并断言
 「Help > About 打开对话框」「Ctrl/⌘+Shift+V 触发粘贴动作」「View 打开表格窗口」「每种格式
 都能打开、不弹错误对话框」「View zoom 的 `-` 和 `+` 两个按钮一样大」「按方向键出现准星、
-移动鼠标后消失」，以及连续 resize 后固定元素不移动。
+`空格`/`回车` 在准星处落点、移动鼠标后准星消失」，以及连续 resize 后固定元素不移动。
 Windows 上这些断言同样全部通过，但 PNG 里**没有文字**（见上文「已知限制」第 3 条），所以它
 不能当 Windows 的文字回归基线。
 
@@ -620,7 +623,7 @@ cargo run --release --features gpui-fast      # 直接用
 ./scripts/make-macOS-app.sh --features gpui-fast    # 打包成 dist/g3data-rs-gpui-fast.app
 ```
 
-`cargo test -r --features gpui-fast --lib` 与同一套快照在 macOS 上通过（60/60，39 张快照与
+`cargo test -r --features gpui-fast --lib` 与同一套快照在 macOS 上通过（61/61，40 张快照与
 默认引擎逐字节相同）；Linux 上轮 35 张相同（新代码未复跑）；Windows、WSL 未测。
 
 测试用的示例图 `tests/example_figure.{png,jpg,pdf,svg,eps}` 由 `tests/make_example_figure.py`
