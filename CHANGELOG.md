@@ -8,7 +8,13 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- Packages now carry the application and nothing else beside it: no README, PORTING, CHANGELOG,
+  licence text or screenshots at the top level. The Windows `.zip` is a single `g3data-rs.exe` (its
+  icon is embedded in the executable), the macOS `.app` holds the binary, `Info.plist` and its
+  `.icns`, and the Linux AppDir holds `AppRun`, `usr/bin/g3data-rs`, the `.desktop` entry and the
+  hicolor icon set — the resources each platform needs to look and launch like an app.
 
 ## [0.3.0] - 2026-12-01
 

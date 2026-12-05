@@ -384,7 +384,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | 剪贴板截图（`CF_DIB`） | ✅ | `Clipboard.SetImage()` + `Ctrl+Shift+V` → `Pasted image - g3data-rs`，图正常显示（2026-12-01） |
 | EPS / Ghostscript | ⏳ | 本机未装 Ghostscript，按设计跳过；装好后应命中 `gswin64c.exe` / `gswin32c.exe` |
 | P2-4 / P2-5 / P2-6 | 🟡 | 200% 缩放下窗口、文字、图形清晰（P2-5 部分验证）；中文用户名/带空格路径、125%/150%、F11、Ctrl+滚轮、拖放仍未测 |
-| 打包（P2-2） | ✅ | `.\scripts\make-windows-app.cmd`（`-NoBuild` 等参数原样透传）或 `.ps1` → `dist\g3data-rs-0.3.0-windows-x86_64\` + `.zip`（约 14 MB）；默认 `Restricted` 策略下 `.cmd` 可用、直接跑 `.ps1` 会被拒；`Windows GUI` 子系统；`RT_ICON`×7 / `RT_GROUP_ICON`×1 / `RT_VERSION`×1 / `RT_MANIFEST`×1 |
+| 打包（P2-2） | ✅ | `.\scripts\make-windows-app.cmd`（`-NoBuild` 等参数原样透传）或 `.ps1` → `dist\g3data-rs-0.3.0-windows-x86_64\` + `.zip`（约 12.9 MB，**只含 `g3data-rs.exe`**，不带 README/PORTING/许可文本）；默认 `Restricted` 策略下 `.cmd` 可用、直接跑 `.ps1` 会被拒；`Windows GUI` 子系统；`RT_ICON`×7 / `RT_GROUP_ICON`×1 / `RT_VERSION`×1 / `RT_MANIFEST`×1 |
 | 字体 | ✅ | 默认 Segoe UI；真实窗口中文/ASCII 均正常，无方块 |
 
 **三平台共同**
@@ -407,12 +407,14 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
   未签名/未公证的 bundle 对外分发会被 Gatekeeper 拦（P2-9），要么让用户右键→打开/去掉
   quarantine，要么 Developer ID 签名 + `notarytool` 公证。
 - Linux：`./scripts/make-linux-app.sh` 生成 AppDir / tar.gz（有 `appimagetool` 时再生成
-  AppImage）；`--install --prefix ~/.local` 安装图标与 `.desktop`。在真实 GNOME/KDE 中确认
+  AppImage）。tar 里只有 AppDir 自身：`AppRun`、`usr/bin/g3data-rs`、`.desktop` 与 hicolor 图标集；
+  没有 README、许可文本和截图（`.desktop`/图标是应用自己的资源，不是同级杂物）。在真实 GNOME/KDE 中确认
   图标和 `StartupWMClass`。Linux 没有 SmartScreen 类的信誉拦截，但 AppImage 往往需要
   `chmod +x`，从 zip 解压会丢可执行位。
-- Windows：`scripts\make-windows-app.cmd`（对 `.ps1` 的启动器，绕开默认 `Restricted` 执行策略）生成免安装目录与 `.zip`；manifest 由 `gpui-pre`
-  提供，`.ico` 与版本资源由 `build.rs` 嵌入（P2-2 已完成）。`-NoBuild` 只打包已编译产物，
-  `-Offline` 用于没有网络的构建机。
+- Windows：`scripts\make-windows-app.cmd`（对 `.ps1` 的启动器，绕开默认 `Restricted` 执行策略）
+  生成免安装目录与 `.zip`，目录里只有 `g3data-rs.exe`（图标已由 `build.rs` 嵌进 exe，不含 README/许可文本）；
+  manifest 由 `gpui-pre` 提供，`.ico` 与版本资源由 `build.rs` 嵌入（P2-2 已完成）。`-NoBuild`
+  只打包已编译产物，`-Offline` 用于没有网络的构建机。
 - **Windows 分发前必须知道的事**（P2-9）：免安装包没有签名，用户从浏览器/IM/网盘拿到 zip
   并解压后，`.exe` 会带 Mark-of-the-Web，双击会被 SmartScreen 拦成「无法识别的应用」。
   要么在发布说明里写清 `Unblock-File` / 「更多信息→仍要运行」，要么买证书用 `signtool` 签

@@ -172,9 +172,10 @@ application bundle instead — double-clicking `g3data-rs.app` then only opens t
 open dist/g3data-rs.app    # or just double-click it in Finder
 ```
 
-The script puts the release binary, an `Info.plist` (application name `g3data-rs`, icon, version
-read from `Cargo.toml`) and `assets/g3data.icns` into `Contents/`, and refreshes the Launch Services
-cache. The icon itself can be regenerated with `scripts/make-icon.swift`.
+The script puts the release binary, its icon and an `Info.plist` (application name `g3data-rs`,
+version read from `Cargo.toml`) into `Contents/` and refreshes the Launch Services cache — that is
+the whole bundle: no README, no licence, no screenshots. The icon can be regenerated with
+`scripts/make-icon.swift`.
 
 A working tree copied back from Windows/WSL often loses the executable bit of the scripts; the
 symptom is `permission denied: ./scripts/make-macOS-app.sh`, and `chmod +x scripts/*.sh` fixes it
@@ -277,8 +278,8 @@ Windows SDK. `cl.exe` / `link.exe` do not have to be on `PATH`; rustc finds them
 - **Packaging**: `.\scripts\make-windows-app.cmd` (recommended) or
   `.\scripts\make-windows-app.ps1` builds the portable folder and the `.zip` (`-NoBuild` packages
   only, `-NoZip` skips compression, `-Features gpui-fast` packages the alternative engine,
-  `-Offline` uses the local crate cache). The script checks the GUI subsystem and the version
-  resource itself. The artefacts are unsigned — see the SmartScreen note above.
+  `-Offline` uses the local crate cache). The folder holds nothing but `g3data-rs.exe` — no
+  README, no licence files; the script checks the GUI subsystem and the version resource itself. The artefacts are unsigned — see the SmartScreen note above.
 - **If `.ps1` reports that running scripts is disabled**: Windows clients default to the
   `Restricted` execution policy, which rejects every PowerShell script before it is loaded,
   regardless of where the file came from. The `.cmd` wrapper already passes
@@ -345,8 +346,9 @@ as the shortcut icon.
 
 Default output:
 
-- `dist/g3data-rs.AppDir/`: contains `AppRun`, the `.desktop` file, the root icon and the complete
-  `usr/share/icons/hicolor/` tree; `dist/g3data-rs.AppDir/AppRun` can be run directly.
+- `dist/g3data-rs.AppDir/`: the application structure — `AppRun` (the entry point),
+  `usr/bin/g3data-rs` (the binary), the `.desktop` entry and the hicolor icon set. Run it with
+  `dist/g3data-rs.AppDir/AppRun`. Nothing else is packaged: no README, no licence, no screenshots.
 - `dist/g3data-rs-<version>-linux-<arch>.tar.gz`: the AppDir above, compressed.
 - `dist/g3data-rs-<version>-linux-<arch>.AppImage`: produced additionally when `appimagetool` is
   found. It is a **thin** bundle — system libraries (GTK/Vulkan/X11/Wayland …) still come from the
@@ -787,8 +789,8 @@ Each job then packages its own platform with the script described above and uplo
 
 | Target | Artifact |
 | --- | --- |
-| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz` (AppDir with `AppRun`, `.desktop`, icons) |
-| `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip` (portable folder with the `.exe`) |
+| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz` (AppDir: `AppRun`, `usr/bin/g3data-rs`, `.desktop`, icons) |
+| `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip` (just `g3data-rs.exe`) |
 | `macos-<arch>` | `g3data-rs-<version>-macos-<arch>.app.zip` (double-clickable bundle; `<arch>` is `aarch64` or `x86_64` depending on the runner) |
 
 Pushing a `v*` tag runs the same matrix and attaches those three packages to a GitHub release. The

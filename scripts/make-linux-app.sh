@@ -188,8 +188,11 @@ mkdir -p "$APPDIR/usr/bin" \
          "$APPDIR/usr/share/icons"
 
 install -Dm755 "$BIN" "$APPDIR/usr/bin/$APP_NAME"
-# AppDir needs a desktop file and an icon at its root; installed copies live
-# under usr/share so an extracted AppDir can also be used as a normal tree.
+# The AppDir carries the application and its own resources: `AppRun` (the entry
+# point), the binary, the desktop entry and the icon set. Nothing else — no
+# README, no licence text. The desktop entry and icons at the root are what the
+# AppImage spec asks for; the usr/share copies make an extracted AppDir usable as
+# a normal tree.
 install -Dm644 "$DESKTOP_SRC" "$APPDIR/$APP_NAME.desktop"
 install -Dm644 "$ICON_SRC/512x512/apps/$APP_NAME.png" "$APPDIR/$APP_NAME.png"
 ln -s "$APP_NAME.png" "$APPDIR/.DirIcon"

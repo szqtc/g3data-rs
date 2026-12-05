@@ -147,9 +147,9 @@ Terminal.app，于是在程序窗口旁边多出一个命令行窗口。用下�
 open dist/g3data-rs.app    # 或者直接在 Finder 里双击
 ```
 
-脚本会把 release 二进制、`Info.plist`（应用名 `g3data-rs`、图标、从 `Cargo.toml` 读取的
-版本号）和 `assets/g3data.icns` 一起放进 `Contents/`，并刷新 Launch Services 缓存。
-图标可以由 `scripts/make-icon.swift` 重新生成。
+脚本把 release 二进制、它的图标和 `Info.plist`（应用名 `g3data-rs`、从 `Cargo.toml`
+读取的版本号）放进 `Contents/`，再刷新 Launch Services 缓存——整个 bundle 就这些，不含
+README、许可文本和截图。图标可用 `scripts/make-icon.swift` 重新生成。
 
 从 Windows/WSL 拷回来的工作副本常常丢掉脚本的可执行位，此时会报
 `permission denied: ./scripts/make-macOS-app.sh`，`chmod +x scripts/*.sh` 即可（仓库里的 git 记录
@@ -240,8 +240,8 @@ gnome-screenshot → spectacle → flameshot → grim + slurp → scrot → maim
   （也接受 `gs.exe`）。
 - **打包**：`.\scripts\make-windows-app.cmd`（推荐）或 `.\scripts\make-windows-app.ps1` 生成
   免安装目录与 `.zip`（`-NoBuild` 只打包、`-NoZip` 不压缩、`-Features gpui-fast` 打可选引擎、
-  `-Offline` 用本地依赖缓存），脚本会自检 GUI 子系统和版本资源。产物没有签名，见上文
-  SmartScreen 说明。
+  `-Offline` 用本地依赖缓存）。目录里**只有一个 `g3data-rs.exe`**，没有 README、没有许可
+  文本；脚本会自检 GUI 子系统和版本资源。产物没有签名，见上文 SmartScreen 说明。
 - **如果 `.ps1` 报「在此系统上禁止运行脚本」**：Windows 客户端默认的执行策略是 `Restricted`，
   它在加载前就拦掉所有 PowerShell 脚本（和文件是否来自网络无关）。`.cmd` 包装器已经用
   `-ExecutionPolicy Bypass` 只对那一个进程放行，所以直接用 `.cmd` 即可；想用 `.ps1` 时：
@@ -302,8 +302,9 @@ macOS / Linux 上 `build.rs` 编译成空操作（用 `CARGO_CFG_TARGET_OS` 判�
 
 默认产物：
 
-- `dist/g3data-rs.AppDir/`：包含 `AppRun`、`.desktop`、根图标和完整的
-  `usr/share/icons/hicolor/` 图标树；`dist/g3data-rs.AppDir/AppRun` 可直接运行。
+- `dist/g3data-rs.AppDir/`：这就是 Linux 的「应用程序结构」——`AppRun`（入口）、
+  `usr/bin/g3data-rs`（真正的二进制）、`.desktop` 和 hicolor 图标集，用
+  `dist/g3data-rs.AppDir/AppRun` 直接运行。包里不再放别的东西：没有 README/许可文本/截图。
 - `dist/g3data-rs-<version>-linux-<arch>.tar.gz`：上面 AppDir 的压缩包。
 - `dist/g3data-rs-<version>-linux-<arch>.AppImage`：找到 `appimagetool` 时额外生成；
   它是**瘦包**，系统库（GTK/Vulkan/X11/Wayland 等）仍由主机提供。没有 `appimagetool`
@@ -665,8 +666,8 @@ supported`，所以 macOS 的架构在运行时用 `uname -m` 探测，包名跟
 
 | 目标 | 产物 |
 | --- | --- |
-| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz`（AppDir：`AppRun`、`.desktop`、图标） |
-| `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip`（免安装目录，含 `.exe`） |
+| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz`（AppDir：`AppRun`、`usr/bin/g3data-rs`、`.desktop`、图标） |
+| `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip`（只有一个 `g3data-rs.exe`） |
 | `macos-<arch>` | `g3data-rs-<version>-macos-<arch>.app.zip`（可直接双击的 `.app`；`<arch>` 是 `aarch64` 或 `x86_64`，取决于镜像） |
 
 推 `v*` tag 会跑同一套矩阵，把这三个包挂到 GitHub release 上。macOS 的包由 GitHub 的 macOS

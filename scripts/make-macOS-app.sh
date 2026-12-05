@@ -65,6 +65,9 @@ echo "==> assembling $APP ($VERSION)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
+# The bundle carries the application and nothing else: the executable, its icon
+# and Info.plist (which is what makes LaunchServices treat the directory as an
+# app). No documentation travels inside it.
 # The executable inside the bundle is called g3data-rs, so the process and the
 # Dock show the same name as the app.
 cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
@@ -72,6 +75,8 @@ chmod +x "$APP/Contents/MacOS/$APP_NAME"
 
 if [[ -f assets/g3data.icns ]]; then
     cp assets/g3data.icns "$APP/Contents/Resources/g3data.icns"
+else
+    echo "warning: assets/g3data.icns is missing; the bundle gets a generic icon" >&2
 fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST

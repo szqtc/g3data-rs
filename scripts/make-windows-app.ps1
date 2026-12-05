@@ -1,10 +1,14 @@
 # Build a portable Windows folder for g3data-rs.
 #
 # Windows has no bundle format like macOS's .app or a Linux AppDir: the
-# conventional "installer-free" delivery is a folder holding the executable and
-# its documentation, which runs from anywhere (including a USB stick) because
-# the program needs no data files next to it — the icon, the manifest and the
-# version resource are embedded in the executable itself by build.rs.
+# conventional "installer-free" delivery is a folder holding the executable,
+# which runs from anywhere (including a USB stick) because the program needs no
+# data files next to it — the icon, the manifest and the version resource are
+# embedded in the executable itself by build.rs.
+#
+# The package holds only the application: a single `g3data-rs.exe`. No
+# documentation, no licence files — those live in the repository and in the
+# release notes.
 #
 # Usage:
 #   .\scripts\make-windows-app.ps1
@@ -97,13 +101,9 @@ try {
     New-Item -ItemType Directory -Path $out -Force | Out-Null
 
     Copy-Item -LiteralPath $exe -Destination (Join-Path $out 'g3data-rs.exe')
-    # Both READMEs ship with the package: README.md is English, README.zh-CN.md Chinese.
-    foreach ($file in 'README.md', 'README.zh-CN.md', 'LICENSE', 'LICENSE-GPLv3', 'PORTING.md') {
-        $source = Join-Path $root $file
-        if (Test-Path -LiteralPath $source) {
-            Copy-Item -LiteralPath $source -Destination $out
-        }
-    }
+    # The package holds nothing but the application: no README / PORTING.md /
+    # CHANGELOG.md and no licence files. The licence texts stay in the
+    # repository (and are linked from the release notes).
 
     # The manifest, the icon and the version strings are link-time resources, so
     # packaging is the one place where a missing SDK or resource compiler shows
