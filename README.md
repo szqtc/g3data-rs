@@ -63,7 +63,7 @@ reasoning behind each difference see "Differences from the original" at the end.
 | The Scale image input inside the open dialog | ✅ | ❌ (View zoom replaces it) |
 | File-extension filtering in the file dialog | ✅ (GdkPixbuf format filters) | ❌ (GPUI Kit has no such parameter, see "Known limitations") |
 | Copy the values table to the clipboard (TSV) | ❌ | ✅ |
-| Native packaging (macOS `.app` / Linux AppDir / portable Windows `.exe`) | ❌ | ✅ |
+| Native packaging (macOS `.app` / Linux AppImage / portable Windows `.exe`) | ❌ | ✅ |
 
 Two notes: the error estimate is not gone — it is simply no longer an exported column, because its
 reliable use is deciding how many decimals each value in the table deserves. And EPS/PS counts as
@@ -72,21 +72,22 @@ what to install instead of failing silently.
 
 ## Platform support
 
-As of 2026-12-01 four environments have been tested: macOS on Apple Silicon, Linux X11, WSL2
-(Ubuntu 24.04) and Windows 11. Wayland has only been prepared at the code level — there was no real
-Wayland desktop session to test on.
+Four environments have been tested: macOS on Apple Silicon, Linux X11, WSL2 (Ubuntu 24.04) and
+Windows 11. Each row below is that platform's **own last run**: the 2026-12-05 suite ran on WSL and
+Windows, while Linux X11 and macOS still carry their 2026-12-01 numbers. Wayland has only been
+prepared at the code level — there was no real Wayland desktop session to test on.
 
 | Platform | Build | Automated tests | UI / runtime | Packaging |
 | --- | --- | --- | --- | --- |
-| macOS (Apple Silicon, Rust 1.100) | ✅ no warnings | ✅ **61/61** + 40 offscreen snapshots (re-run 2026-12-01, including the arrow-key crosshair) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine | ✅ `make-macOS-app.sh` |
-| Linux X11 (Rust 1.100) | ✅ no warnings | ✅ **61/61** + 40 offscreen snapshots (re-run with the current code, 2026-12-01) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified | ✅ `make-linux-app.sh` |
+| macOS (Apple Silicon, Rust 1.100) | ✅ no warnings | ✅ **61/61** + 40 snapshots (2026-12-01; the three unit tests and four frames added since are not re-run here) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine | ✅ `make-macOS-app.sh` |
+| Linux X11 (Rust 1.100) | ✅ no warnings | ✅ **61/61** + 40 snapshots (2026-12-01; the newer tests were run on WSL, not on a desktop) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified | ✅ `make-linux-app.sh` |
 | Linux Wayland | builds (`libwayland-dev`) | ⏳ never run inside a Wayland session | ⏳ full screen, drag and drop, fractional scaling and portal dialogs untested | ⏳ same as X11 |
-| WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **61/61** + 40 snapshots (re-run in the evening of 2026-12-01, including EPS and the crosshair) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
-| Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **62/62** + 38 offscreen snapshots (re-run in the evening of 2026-12-01, including the crosshair; EPS skipped without Ghostscript) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
+| WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **64/64** + 44 snapshots (2026-12-05, including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
+| Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **65/65** + 42 snapshots (2026-12-05; EPS skipped without Ghostscript) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
 
 Why the test counts differ: `the_windows_disk_utility_is_not_used_as_imagemagick` is compiled only
 on Windows (it checks that `%SystemRoot%\System32\convert.exe` is never mistaken for ImageMagick),
-so Windows has 62 and the other platforms 61. Do not hard-code a single total in CI assertions.
+so Windows has 65 and the other platforms 64. Do not hard-code a single total in CI assertions.
 
 ### Platform differences
 
@@ -158,7 +159,7 @@ regression list live in [PORTING.md](PORTING.md) (Chinese).
 ```sh
 cd g3data-rs
 cargo build --release      # output: target/release/g3data-rs
-cargo test -r --lib        # 61 unit tests (62 on Windows; the offscreen snapshots are skipped)
+cargo test -r --lib        # 64 unit tests (65 on Windows; the offscreen snapshots are skipped)
 ```
 
 ### macOS: a double-clickable .app
@@ -336,7 +337,7 @@ duplicate resource name fails to link.
 If you build an installer with Inno Setup / NSIS, those can reference `assets/g3data.ico` directly
 as the shortcut icon.
 
-### Linux: an AppDir / AppImage with icons
+### Linux: a binary tarball and an AppImage tarball
 
 ```sh
 ./scripts/make-linux-app.sh                  # build release and package
@@ -344,15 +345,19 @@ as the shortcut icon.
 ./scripts/make-linux-app.sh --features gpui-fast
 ```
 
-Default output:
+Default output — two tarballs, each holding one runnable artefact:
 
-- `dist/g3data-rs.AppDir/`: the application structure — `AppRun` (the entry point),
-  `usr/bin/g3data-rs` (the binary), the `.desktop` entry and the hicolor icon set. Run it with
-  `dist/g3data-rs.AppDir/AppRun`. Nothing else is packaged: no README, no licence, no screenshots.
-- `dist/g3data-rs-<version>-linux-<arch>.tar.gz`: the AppDir above, compressed.
-- `dist/g3data-rs-<version>-linux-<arch>.AppImage`: produced additionally when `appimagetool` is
-  found. It is a **thin** bundle — system libraries (GTK/Vulkan/X11/Wayland …) still come from the
-  host. Without `appimagetool` only the AppDir and the tarball are produced.
+- `dist/g3data-rs-<version>-linux-<arch>.tar.gz`: the plain build output, `target/release/g3data-rs`,
+  as a single executable file. `tar -xzf …` and run it; its arguments are the usual ones.
+- `dist/g3data-rs-<version>-linux-<arch>.AppImage.tar.gz`: the **AppImage** — one executable file
+  that also carries the desktop entry and icon set, so it needs no installation. It is tarballed so
+  its executable bit survives downloads that drop Unix modes; the CI workflow installs
+  `appimagetool`, so every release has one. The AppImage is a **thin** bundle: system libraries
+  (GTK/Vulkan/X11/Wayland …) still come from the host.
+
+`dist/g3data-rs.AppDir/` is assembled on the way — `appimagetool` needs a tree with `AppRun`,
+`usr/bin/g3data-rs`, the `.desktop` entry and the icon set — and left on disk, but it is an
+intermediate, not a deliverable. Without `appimagetool` only the binary tarball is produced.
 
 The `--features gpui-fast` artefacts carry a suffix, but they share the `app_id` / desktop entry
 with the regular build, so `--install` overwrites the regular entry.
@@ -486,6 +491,31 @@ The command-line options are essentially the original ones (`-e` was removed, se
 | `--lgx` / `--lgy` | base-10 logarithmic scale for the X / Y axis (the old `--lnx` / `--lny` still work as aliases) |
 | `--x0 --x1 --y0 --y1` | preset the control-point values (you still have to click their positions on the image) |
 
+Every packaged form takes the same arguments, because each one ends up running the same binary:
+
+```sh
+./g3data-rs-0.3.0-linux-x86_64.AppImage graph.png          # Linux, single file
+./g3data-rs-0.3.0-linux-x86_64.AppImage --help
+./g3data-rs-0.3.0-linux-x86_64.AppImage --lgx --lgy --x0 0 --x1 10 fig.pdf
+g3data-rs.exe graph.png                                    # Windows
+```
+
+The AppImage is an ordinary executable: its `AppRun` is `exec …/usr/bin/g3data-rs "$@"`, so
+options, several files and `--help` all arrive unchanged. (Needs FUSE at runtime; without it, use
+`APPIMAGE_EXTRACT_AND_RUN=1`.)
+
+A macOS `.app` is a directory, so the shell cannot run it directly — run the executable inside it,
+which is the same binary:
+
+```sh
+./g3data-rs.app/Contents/MacOS/g3data-rs graph.png     # full argv, output stays on the terminal
+open -n -a "$PWD/g3data-rs.app" --args graph.png       # launched as a real app (no terminal)
+```
+
+`open` alone only asks LaunchServices to start the bundle — it forwards no arguments unless `--args`
+is used, and `-n` forces a new process so the arguments are not silently dropped when an instance is
+already running. Use the `Contents/MacOS` form whenever you want to see `--help` or any output.
+
 ## Using the program
 
 Shortcuts use `Cmd` on macOS and `Ctrl` on Linux / Windows; below they are written `Ctrl/Cmd`.
@@ -577,7 +607,9 @@ A few usage details:
   runs before the "no points yet" check, so calibrating first and digitizing second is the natural
   order.
 - **View opens a separate values-table window**: the table is `gpui-component`'s `DataTable`, with
-  `x` / `y` columns and one row per data point.
+  `x` / `y` columns and one row per data point. The two columns split the width the table is laid
+  out at, so widening the window widens the readout instead of leaving empty space on the right;
+  there is no horizontal scrollbar to chase, because the columns always fit.
 - **The number of decimals comes from the digitizing precision**, not from fixed significant
   digits: the error estimate at the end of the original `CalcPointValue` (sampling one pixel either
   side of the current pixel, dividing the difference by four — about half a pixel in value terms on
@@ -706,7 +738,7 @@ following are equivalent reimplementations or added conveniences:
 ## Testing
 
 ```sh
-cargo test -r --lib            # 61 unit tests (62 on Windows)
+cargo test -r --lib            # 64 unit tests (65 on Windows)
 cargo clippy -r --all-targets  # no warnings (re-run after a toolchain upgrade, the lints change)
 ```
 
@@ -745,11 +777,13 @@ must raise the "no image" alert; with an image already on the clipboard the scen
 
 It renders, in order: the empty window, a window with an image, the three menus, the About/error
 dialogs, the arrow-key crosshair, the five input formats (PNG / JPEG / PDF / SVG / EPS, the last
-needing Ghostscript on the system) and the Values table window, and asserts that "Help > About opens
+needing Ghostscript on the system), the Values table window and the same table at 420 px and 860 px
+wide, and asserts that "Help > About opens
 the dialog", "`Ctrl/⌘+Shift+V` triggers the paste action", "`View` opens the table window", "every
 format opens without raising an error dialog", "the `-` and `+` buttons under View zoom are the same
 size", "the arrow keys show a crosshair, `Space`/`Enter` drop a point at it and moving the mouse
-hides it again", and that the fixed chrome does not move through repeated resizes. On Windows all
+hides it again", "the `x`/`y` columns follow the values window as it is resized", and that the fixed
+chrome does not move through repeated resizes. On Windows all
 of these assertions pass as well, but the PNGs contain **no text** (see "Known limitations" item 3),
 so they cannot serve as a text baseline there.
 
@@ -761,10 +795,12 @@ cargo run --release --features gpui-fast      # straight from cargo
 ./scripts/make-macOS-app.sh --features gpui-fast    # packaged as dist/g3data-rs-gpui-fast.app
 ```
 
-`cargo test -r --features gpui-fast --lib` and the same snapshot suite pass on macOS (61/61, the 40
-snapshots byte-identical to the default engine); on Linux X11 the current code also passes 61/61 and
-40 snapshots, with the two About-dialog frames differing from the default engine by one pixel each
-(anti-aliasing) and the other 38 byte-identical. Windows and WSL are untested for this engine.
+The engine switch is a feature flag, so the same commands exercise the same code:
+`cargo test -r --features gpui-fast --lib` and `G3DATA_SNAPSHOT_DIR=… cargo test -r --features
+gpui-fast --test snapshot`. They last ran green on macOS and Linux X11 before the values-table
+change (the two About-dialog frames differed from the default engine by one pixel each —
+anti-aliasing — and the rest were byte-identical). CI does not cover this engine, and Windows / WSL
+are untested for it.
 
 The example images `tests/example_figure.{png,jpg,pdf,svg,eps}` are generated by
 `tests/make_example_figure.py` (matplotlib); the script writes into the current directory, so run it
@@ -789,13 +825,17 @@ Each job then packages its own platform with the script described above and uplo
 
 | Target | Artifact |
 | --- | --- |
-| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz` (AppDir: `AppRun`, `usr/bin/g3data-rs`, `.desktop`, icons) |
+| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz` (the plain binary) |
+| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.AppImage.tar.gz` (the AppImage; the job installs `appimagetool` first) |
 | `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip` (just `g3data-rs.exe`) |
 | `macos-<arch>` | `g3data-rs-<version>-macos-<arch>.app.zip` (double-clickable bundle; `<arch>` is `aarch64` or `x86_64` depending on the runner) |
 
-Pushing a `v*` tag runs the same matrix and attaches those three packages to a GitHub release. The
-macOS bundles are built on GitHub's macOS runners (no local Mac needed) and are unsigned, so a
-downloaded copy is subject to Gatekeeper (see "Platform differences").
+Pushing a `v*` tag runs the same matrix and attaches every package to a GitHub release. The Linux
+job downloads `appimagetool` before packaging (it is itself an AppImage, so the step runs it with
+`APPIMAGE_EXTRACT_AND_RUN=1` and no FUSE is needed), then checks that the AppImage is executable and
+that the tarball's `AppRun` and binary kept their executable bits. The macOS bundles are built on
+GitHub's macOS runners (no local Mac needed) and are unsigned, so a downloaded copy is subject to
+Gatekeeper (see "Platform differences").
 
 ## Directory layout
 
@@ -817,7 +857,7 @@ downloaded copy is subject to Gatekeeper (see "Platform differences").
 | `src/theme.rs` | GTK2 palette; maps it onto `gpui-component` design tokens; canvas marker drawing |
 | `src/actions.rs` | menu action definitions |
 | `scripts/make-macOS-app.sh` | packages the macOS application (`dist/g3data-rs.app`) |
-| `scripts/make-linux-app.sh` | builds the Linux AppDir / tar.gz / optional AppImage, or `--install` installs the icons and `.desktop` |
+| `scripts/make-linux-app.sh` | builds the Linux binary tarball and the AppImage tarball, or `--install` installs the icons and `.desktop` |
 | `scripts/make-windows-app.cmd` | launcher for the `.ps1` below: `-ExecutionPolicy Bypass` works around Windows' default `Restricted` policy |
 | `scripts/make-windows-app.ps1` | builds the portable Windows folder and `.zip`, self-checks the GUI subsystem and version resource (no signing) |
 | `build.rs` | embeds `assets/g3data.ico` and `VERSIONINFO` into the executable on Windows; a no-op elsewhere |

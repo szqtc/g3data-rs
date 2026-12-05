@@ -25,9 +25,9 @@ use std::path::PathBuf;
 
 use gpui::{
     div, prelude::*, px, rgb, size, AnyWindowHandle, App, Bounds, ClipboardItem, Context, Entity,
-    FocusHandle, FontWeight, FutureExt as _, IntoElement, ParentElement, Render, SharedString,
-    Styled, Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowId,
-    WindowOptions,
+    FocusHandle, FontWeight, FutureExt as _, IntoElement, ParentElement, Pixels, Render,
+    SharedString, Styled, Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds,
+    WindowId, WindowOptions,
 };
 use gpui_kit::component::{
     alert::Alert,
@@ -43,9 +43,22 @@ use crate::model::{self, NumberFormat, PointOrdering, PointValue};
 use crate::theme;
 use crate::window_view::{G3dataView, ValuesKey};
 
-/// Column width: two of these fill the window's inner width at its default
-/// size.
+/// Starting column width, replaced on the first frame by the width that fits
+/// the window (see [`PointsTable::width_for`]).
 const COLUMN_WIDTH: f32 = 200.0;
+
+/// Horizontal padding around the table, in pixels. The column width is derived
+/// from the window width minus this, so the two columns always fill the window.
+const TABLE_PADDING_X: f32 = 8.0;
+
+/// A column never gets narrower than this, however narrow the window is; below
+/// it the values would be clipped rather than merely tight.
+const COLUMN_MIN_WIDTH: f32 = 80.0;
+
+/// The table's own left and right border, which the column widths have to leave
+/// out: counting them makes the table a hair wider than its slot and the table
+/// then shows a horizontal scrollbar at every window size.
+const TABLE_BORDER: f32 = 2.0;
 
 /// Width of the buttons in the footer, so the row of them lines up.
 const BUTTON_WIDTH: f32 = 112.0;
@@ -92,18 +105,40 @@ impl PointsTable {
         // The table is a report, not an editor: no sorting, dragging or
         // resizing, so a stray drag cannot rearrange the readout. Rows can be
         // selected, but only to pick the one Delete removes.
-        let column = |key: &'static str| {
-            Column::new(key, key)
-                .width(px(COLUMN_WIDTH))
-                .text_right()
-                .resizable(false)
-                .movable(false)
-                .selectable(false)
-        };
         Self {
-            columns: [column("x"), column("y")],
+            columns: [Self::column("x"), Self::column("y")],
             rows,
             format: NumberFormat::default(),
+        }
+    }
+
+    fn column(key: &'static str) -> Column {
+        Column::new(key, key)
+            .width(px(COLUMN_WIDTH))
+            .text_right()
+            .resizable(false)
+            .movable(false)
+            .selectable(false)
+    }
+
+    /// The width one column takes so that the two of them, plus the table's
+    /// border, fill `available` exactly — never below [`COLUMN_MIN_WIDTH`].
+    fn width_for(available: Pixels) -> Pixels {
+        ((available - px(TABLE_BORDER)) / 2.0).max(px(COLUMN_MIN_WIDTH))
+    }
+
+    /// The width the columns are drawn at now.
+    fn current_width(&self) -> Pixels {
+        // Both columns are always changed together, so the first one speaks for
+        // the pair.
+        self.columns[0].width
+    }
+
+    /// Re-width both columns; the caller follows this with `TableState::refresh`,
+    /// which is what re-reads them into the table's own layout.
+    fn set_width(&mut self, width: Pixels) {
+        for column in &mut self.columns {
+            column.width = width;
         }
     }
 }
@@ -190,6 +225,10 @@ pub struct ValuesView {
     /// window (or its data) alive.
     graph: WeakEntity<G3dataView>,
     table: Entity<TableState<PointsTable>>,
+    /// Width the table was laid out at in the last frame, measured from its
+    /// bounds in prepaint. The columns split it evenly; `None` until the first
+    /// frame has drawn.
+    table_width: Option<Pixels>,
     /// The points as currently displayed (already in `ordering` order).
     rows: Vec<Row>,
     /// What the rows were computed from, to skip pointless rebuilds: the graph
@@ -266,6 +305,7 @@ impl ValuesView {
             parent,
             graph: graph.downgrade(),
             table,
+            table_width: None,
             rows: snapshot.rows,
             key: Some(snapshot.key),
             ordering,
@@ -687,6 +727,25 @@ impl Render for ValuesView {
             self.last_title = Some(title);
         }
 
+        // The two columns split whatever width the table was actually laid out
+        // at, so the readout stays readable at any window size instead of being
+        // cut off by a horizontal scrollbar or leaving half the window empty.
+        //
+        // The number comes from the previous frame's prepaint (see the listener
+        // on the table container): the table's own bounds are the truth, and
+        // `viewport_size` is not necessarily refreshed by the time this runs.
+        // The table keeps its own copy of the widths — that is what a drag or a
+        // fit edits — so it has to be told when the number changes.
+        if let Some(available) = self.table_width {
+            let width = PointsTable::width_for(available);
+            if self.table.read(cx).delegate().current_width() != width {
+                self.table.update(cx, |table, cx| {
+                    table.delegate_mut().set_width(width);
+                    table.refresh(cx);
+                });
+            }
+        }
+
         let error = self
             .error
             .clone()
@@ -713,9 +772,34 @@ impl Render for ValuesView {
                 div()
                     .flex_1()
                     .min_h(px(0.))
-                    .px_2()
+                    .px(px(TABLE_PADDING_X))
                     .pb_1()
-                    .child(DataTable::new(&self.table).stripe(true).small()),
+                    // The table is the one element whose width decides the
+                    // column layout, so report its measured bounds back to the
+                    // next frame, which then sizes both columns from them.
+                    .on_children_prepainted({
+                        let view = cx.entity().downgrade();
+                        move |bounds, _window, cx| {
+                            let Some(width) = bounds.first().map(|b| b.size.width) else {
+                                return;
+                            };
+                            view.update(cx, |this, cx| {
+                                if this.table_width != Some(width) {
+                                    this.table_width = Some(width);
+                                    cx.notify();
+                                }
+                            })
+                            .ok();
+                        }
+                    })
+                    .child(
+                        // The columns always fit, so only the vertical
+                        // scrollbar is ever meaningful.
+                        DataTable::new(&self.table)
+                            .stripe(true)
+                            .small()
+                            .scrollbar_visible(true, false),
+                    ),
             )
             .children(error)
             .child(self.footer(cx))
@@ -799,4 +883,33 @@ pub fn close_orphaned(cx: &mut App) {
             let _ = handle.update(cx, |_root, window, _cx| window.remove_window());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_split_the_width_the_window_gives_them() {
+        // Two columns, so each takes half of what is left after the padding.
+        assert_eq!(PointsTable::width_for(px(800.0)), px(399.0));
+        assert_eq!(PointsTable::width_for(px(503.0)), px(250.5));
+    }
+
+    #[test]
+    fn columns_stop_shrinking_at_the_minimum_width() {
+        // A window narrower than two minimum columns keeps them readable and
+        // lets the table scroll horizontally instead of clipping the numbers.
+        assert_eq!(PointsTable::width_for(px(100.0)), px(COLUMN_MIN_WIDTH));
+        assert_eq!(PointsTable::width_for(px(0.0)), px(COLUMN_MIN_WIDTH));
+    }
+
+    #[test]
+    fn both_columns_are_resized_together() {
+        let mut table = PointsTable::new(Vec::new());
+        table.set_width(px(320.0));
+        assert_eq!(table.columns[0].width, px(320.0));
+        assert_eq!(table.columns[1].width, px(320.0));
+        assert_eq!(table.current_width(), px(320.0));
+    }
 }

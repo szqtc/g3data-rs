@@ -57,23 +57,25 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 | 打开对话框里的 Scale image 输入框 | ✅ | ❌（改用 View zoom） |
 | 文件对话框按扩展名过滤 | ✅（GdkPixbuf 格式过滤） | ❌（GPUI Kit 无此参数，见「已知限制」） |
 | 把数值表复制到剪贴板（TSV） | ❌ | ✅ |
-| 平台化打包（macOS `.app` / Linux AppDir / Windows 免安装 `.exe`） | ❌ | ✅ |
+| 平台化打包（macOS `.app` / Linux AppImage / Windows 免安装 `.exe`） | ❌ | ✅ |
 
 两点说明：误差估计并没有丢，只是不再作为导出列——它被用来决定数值表里每个读数该保留几位
 小数；EPS/PS 之所以算「支持」是因为有 Ghostscript 兜底，没装时打开 EPS 会给出安装提示。
 
 ## 平台支持状态
 
-截至 2026-12-01，四个环境实测过：macOS Apple Silicon、Linux X11、WSL2（Ubuntu 24.04）、
-Windows 11。Wayland 只做了代码路径与构建层面的准备，没有真实桌面会话可测。
+四个环境实测过：macOS Apple Silicon、Linux X11、WSL2（Ubuntu 24.04）、
+Windows 11。下表每一行是**该平台自己最后一次实跑**：2026-12-05 那轮跑在 WSL 与 Windows 上，
+macOS 与 Linux X11 仍是 2026-12-01 的数字。Wayland 只做了代码路径与构建层面的准备，没有真实桌面
+会话可测。
 
 | 平台 | 构建 | 自动化测试 | 界面 / 运行 | 打包 |
 | --- | --- | --- | --- | --- |
-| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01 复跑，含方向键准星） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
-| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01 新代码复跑） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
+| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01；此后新增的 3 个单测与 4 帧未在 macOS 复跑） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
+| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01；新增用例只在 WSL 跑过） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
-| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **61/61** + 快照 40 张（2026-12-01 晚复跑，含 EPS 与方向键准星） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
-| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **62/62** + 离屏快照 38 张（2026-12-01 晚复跑，含方向键准星；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
+| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **64/64** + 快照 44 张（2026-12-05 复跑，含 EPS） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
+| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **65/65** + 离屏快照 42 张（2026-12-05 复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
 
 测试数为什么不一样：`the_windows_disk_utility_is_not_used_as_imagemagick` 只在 Windows 上编译
 （它检查 `%SystemRoot%\System32\convert.exe` 不会被当成 ImageMagick），所以新代码下 Windows
@@ -133,7 +135,7 @@ Windows 11。Wayland 只做了代码路径与构建层面的准备，没有真�
 ```sh
 cd g3data-rs
 cargo build --release      # 产物：target/release/g3data-rs
-cargo test -r --lib        # 61 项单元测试（Windows 62 项；离屏快照默认跳过）
+cargo test -r --lib        # 64 项单元测试（Windows 65 项；离屏快照默认跳过）
 ```
 
 ### macOS：生成可以双击的 .app
@@ -292,7 +294,7 @@ macOS / Linux 上 `build.rs` 编译成空操作（用 `CARGO_CFG_TARGET_OS` 判�
 
 如果要用安装包（Inno Setup / NSIS），它们也可以直接引用 `assets/g3data.ico` 作为快捷方式图标。
 
-### Linux：生成带图标的 AppDir / AppImage
+### Linux：二进制压缩包 与 AppImage 压缩包
 
 ```sh
 ./scripts/make-linux-app.sh                  # 构建 release 并打包
@@ -300,15 +302,18 @@ macOS / Linux 上 `build.rs` 编译成空操作（用 `CARGO_CFG_TARGET_OS` 判�
 ./scripts/make-linux-app.sh --features gpui-fast
 ```
 
-默认产物：
+默认产物是两个压缩包，每个里面只有一个能跑的东西：
 
-- `dist/g3data-rs.AppDir/`：这就是 Linux 的「应用程序结构」——`AppRun`（入口）、
-  `usr/bin/g3data-rs`（真正的二进制）、`.desktop` 和 hicolor 图标集，用
-  `dist/g3data-rs.AppDir/AppRun` 直接运行。包里不再放别的东西：没有 README/许可文本/截图。
-- `dist/g3data-rs-<version>-linux-<arch>.tar.gz`：上面 AppDir 的压缩包。
-- `dist/g3data-rs-<version>-linux-<arch>.AppImage`：找到 `appimagetool` 时额外生成；
-  它是**瘦包**，系统库（GTK/Vulkan/X11/Wayland 等）仍由主机提供。没有 `appimagetool`
-  时只保留 AppDir 和 tar.gz。
+- `dist/g3data-rs-<version>-linux-<arch>.tar.gz`：**cargo 的原始产物** —— `target/release/g3data-rs`
+  这一个可执行文件。`tar -xzf` 解出来直接跑，参数照旧。
+- `dist/g3data-rs-<version>-linux-<arch>.AppImage.tar.gz`：**AppImage** —— 单个可执行文件，里面
+  还带着 `.desktop` 和图标集，不需要安装。压成 tar.gz 是为了让可执行位在那些不保留 Unix 权限的
+  下载/解压流程里不丢；CI 里装了 `appimagetool`，所以每个 release 都有。属于**瘦包**，系统库
+  （GTK/Vulkan/X11/Wayland 等）仍由主机提供。
+
+`dist/g3data-rs.AppDir/` 是中间产物（`appimagetool` 需要一棵带 `AppRun`、`usr/bin/g3data-rs`、
+`.desktop` 和图标集的目录树），会留在 dist 里但不作为交付物。机器上没有 `appimagetool` 时，
+只产出二进制压缩包。
 
 `--features gpui-fast` 的产物名带后缀，但它和正式版共用 `app_id` / 桌面项，`--install`
 会覆盖正式版的入口。
@@ -425,6 +430,28 @@ g3data-rs [OPTIONS] [FILE]...
 | `--lgx` / `--lgy` | X / Y 轴使用以 10 为底的对数刻度（旧名 `--lnx` / `--lny` 仍作别名可用） |
 | `--x0 --x1 --y0 --y1` | 预设控制点的数值（仍需在图上点出位置） |
 
+每种包装形态都能接同样这些参数，因为它们最后跑的都是同一个二进制：
+
+```sh
+./g3data-rs-0.3.0-linux-x86_64.AppImage graph.png          # Linux 单文件
+./g3data-rs-0.3.0-linux-x86_64.AppImage --help
+./g3data-rs-0.3.0-linux-x86_64.AppImage --lgx --lgy --x0 0 --x1 10 fig.pdf
+g3data-rs.exe graph.png                                    # Windows
+```
+
+AppImage 就是个普通可执行文件，它的 `AppRun` 是 `exec …/usr/bin/g3data-rs "$@"`，所以选项、多个
+文件、`--help` 都原样传进去（运行需要 FUSE；没有就用 `APPIMAGE_EXTRACT_AND_RUN=1`）。
+
+macOS 的 `.app` 是目录，shell 不能直接执行，要跑里面的可执行文件——那是同一个二进制：
+
+```sh
+./g3data-rs.app/Contents/MacOS/g3data-rs graph.png     # 完整 argv，输出留在终端
+open -n -a "$PWD/g3data-rs.app" --args graph.png       # 按真正的 app 启动（没有终端输出）
+```
+
+只写 `open` 是让 LaunchServices 启动 bundle，**不会**转发参数；要用 `--args`，并且加 `-n` 强制新
+进程，否则已有实例时参数会被静默丢掉。想看 `--help` 或任何输出，就用 `Contents/MacOS` 那种写法。
+
 ## 操作方式
 
 快捷键在 macOS 上使用 `Cmd`，在 Linux / Windows 上使用 `Ctrl`；下文统一写作 `Ctrl/Cmd`。
@@ -500,7 +527,8 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
   "Axes are not calibrated..." 且不打开保存对话框 / 表格窗口，避免导出一堆 `nan`。这条检查
   优先于「还没有数据点」的检查，所以先标定再取点是顺的。
 - **View 会打开一个独立的数值表格窗口**：表格用 `gpui-component` 的 `DataTable` 实现，表头
-  `x` / `y` 两列，每个数据点一行。
+  `x` / `y` 两列，每个数据点一行。两列按表格实际拿到的宽度均分，窗口拉宽数值区域跟着变宽，
+  右边不会留一片空白；列宽总是刚好填满，所以也不需要横向滚动条。
 - **小数位数由取点精度决定**，不是写死的有效数字：原版 `CalcPointValue` 末尾那段误差估计
   （在当前像素两侧各 1 px 上取样、差值除以 4，线性轴上约等于半个像素的数值量）在这里被复用，
   每行每列保留到**比误差首位再高一位**——误差 `±0.004` 就显示到 `0.0001`，`±0.064` 就显示到
@@ -597,7 +625,7 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 ## 测试
 
 ```sh
-cargo test -r --lib            # 61 项单元测试（Windows 62 项）
+cargo test -r --lib            # 64 项单元测试（Windows 65 项）
 cargo clippy -r --all-targets  # 零警告（换 Rust 版本后要重跑，lint 会变）
 ```
 
@@ -628,10 +656,12 @@ Vulkan（WSL 里是 lavapipe）；**系统剪贴板里不要放图片**——`ke
 提示」来证明快捷键到了处理函数，剪贴板里已有图时该场景会打印 `keys: skipped` 并跳过。
 
 它依次渲染空窗口、带图片的窗口、三份菜单、About/错误对话框、方向键准星、五种输入格式
-（PNG / JPEG / PDF / SVG / EPS，后者需要系统里的 Ghostscript）、Values 表格窗口，并断言
+（PNG / JPEG / PDF / SVG / EPS，后者需要系统里的 Ghostscript）、Values 表格窗口，以及把同一个
+表格窗口拉到 420 px 和 860 px 宽的两帧，并断言
 「Help > About 打开对话框」「Ctrl/⌘+Shift+V 触发粘贴动作」「View 打开表格窗口」「每种格式
 都能打开、不弹错误对话框」「View zoom 的 `-` 和 `+` 两个按钮一样大」「按方向键出现准星、
-`空格`/`回车` 在准星处落点、移动鼠标后准星消失」，以及连续 resize 后固定元素不移动。
+`空格`/`回车` 在准星处落点、移动鼠标后准星消失」「表格的两列跟着窗口宽度走」，以及连续 resize
+后固定元素不移动。
 Windows 上这些断言同样全部通过，但 PNG 里**没有文字**（见上文「已知限制」第 3 条），所以它
 不能当 Windows 的文字回归基线。
 
@@ -642,9 +672,10 @@ cargo run --release --features gpui-fast      # 直接用
 ./scripts/make-macOS-app.sh --features gpui-fast    # 打包成 dist/g3data-rs-gpui-fast.app
 ```
 
-`cargo test -r --features gpui-fast --lib` 与同一套快照在 macOS 上通过（61/61，40 张快照与
-默认引擎逐字节相同）；Linux X11 新代码也通过 61/61 + 40 张，其中 About 对话框两帧与默认引擎
-各差 1 个像素（抗锯齿），其余 38 张逐字节相同；Windows、WSL 未测。
+引擎只是 feature flag，同一套命令跑同一份代码：`cargo test -r --features gpui-fast --lib` 与
+`G3DATA_SNAPSHOT_DIR=… cargo test -r --features gpui-fast --test snapshot`。最近一次全绿是在
+Values 表列宽改动之前（macOS 与 Linux X11；About 对话框两帧各差 1 个像素——抗锯齿，其余逐字节
+相同）。CI 不覆盖这套引擎，Windows / WSL 也未测。
 
 测试用的示例图 `tests/example_figure.{png,jpg,pdf,svg,eps}` 由 `tests/make_example_figure.py`
 （matplotlib）生成，脚本会把文件写到当前目录，所以要在 `tests/` 里运行：
@@ -666,12 +697,16 @@ supported`，所以 macOS 的架构在运行时用 `uname -m` 探测，包名跟
 
 | 目标 | 产物 |
 | --- | --- |
-| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz`（AppDir：`AppRun`、`usr/bin/g3data-rs`、`.desktop`、图标） |
+| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.tar.gz`（cargo 原始二进制） |
+| `linux-x86_64` | `g3data-rs-<version>-linux-x86_64.AppImage.tar.gz`（AppImage；任务里先装了 `appimagetool`） |
 | `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip`（只有一个 `g3data-rs.exe`） |
 | `macos-<arch>` | `g3data-rs-<version>-macos-<arch>.app.zip`（可直接双击的 `.app`；`<arch>` 是 `aarch64` 或 `x86_64`，取决于镜像） |
 
-推 `v*` tag 会跑同一套矩阵，把这三个包挂到 GitHub release 上。macOS 的包由 GitHub 的 macOS
-runner 构建（本地不需要 Mac），且**未签名**，下载后受 Gatekeeper 限制（见「各平台的差异」）。
+推 `v*` tag 会跑同一套矩阵，把所有产物挂到 GitHub release 上。Linux 任务在打包前会下载
+`appimagetool`（它自己也是个 AppImage，所以用 `APPIMAGE_EXTRACT_AND_RUN=1` 运行，不需要 FUSE），
+打包后再校验 AppImage 带可执行位、tar.gz 里的 `AppRun` 与二进制也带可执行位。macOS 的包由
+GitHub 的 macOS runner 构建（本地不需要 Mac），且**未签名**，下载后受 Gatekeeper 限制
+（见「各平台的差异」）。
 
 ## 目录结构
 
@@ -693,7 +728,7 @@ runner 构建（本地不需要 Mac），且**未签名**，下载后受 Gatekee
 | `src/theme.rs` | GTK2 配色；把调色板映射到 `gpui-component` 的设计 token；画布上的标记绘制 |
 | `src/actions.rs` | 菜单动作定义 |
 | `scripts/make-macOS-app.sh` | 打包 macOS 应用（`dist/g3data-rs.app`） |
-| `scripts/make-linux-app.sh` | 生成 Linux AppDir / tar.gz / 可选 AppImage，或 `--install` 安装图标与 `.desktop` |
+| `scripts/make-linux-app.sh` | 生成 Linux 二进制压缩包与 AppImage 压缩包，或 `--install` 安装图标与 `.desktop` |
 | `scripts/make-windows-app.cmd` | 上面那个 `.ps1` 的启动器：用 `-ExecutionPolicy Bypass` 绕开 Windows 默认的 `Restricted` 执行策略 |
 | `scripts/make-windows-app.ps1` | 生成 Windows 免安装目录与 `.zip`，并自检 GUI 子系统与版本资源（不签名） |
 | `build.rs` | Windows 目标下把 `assets/g3data.ico` 与 `VERSIONINFO` 编进可执行文件；其它平台是空操作 |

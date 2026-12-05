@@ -128,12 +128,59 @@ jobs:
       # Each script packages the binary built above (none of them rebuilds into
       # a different target directory).
 
-      - name: Package (Linux AppDir + tarball)
+      # appimagetool is what turns the AppDir into a single-file AppImage. It
+      # ships as an AppImage itself, so it is downloaded, made executable and put
+      # on PATH; the packaging script picks it up with `command -v appimagetool`.
+      # The continuous build is the only published one, hence the "continuous"
+      # tag — the same URL the AppImage project documents. This job is x86_64,
+      # which is why the x86_64 build of the tool is the one fetched.
+      - name: Install appimagetool
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            -o "$HOME/.local/bin/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          test -s "$HOME/.local/bin/appimagetool"
+          chmod 755 "$HOME/.local/bin/appimagetool"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # Version output is cosmetic; the packaging step is what proves the
+          # tool works, and "Check the Linux package" fails if it did not.
+          APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/.local/bin/appimagetool" --version || true
+
+      - name: Package (Linux binary tarball + AppImage tarball)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           chmod +x scripts/*.sh
           ./scripts/make-linux-app.sh --no-build
+
+      - name: Check the Linux packages
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -e
+          # Two tarballs, one artefact each: the plain binary, and the AppImage.
+          # Tarballing keeps the executable bit across downloads.
+          app_tar=$(ls dist/*.AppImage.tar.gz)
+          bin_tar=$(ls dist/*.tar.gz | grep -v '\.AppImage\.tar\.gz$')
+          echo "binary tarball:  $bin_tar"
+          echo "AppImage tarball: $app_tar"
+
+          tmp=$(mktemp -d)
+          tar -xzf "$app_tar" -C "$tmp"
+          app=$(find "$tmp" -name '*.AppImage' -type f)
+          file "$app"
+          test -x "$app" || { echo "::error::the AppImage lost its executable bit"; exit 1; }
+          rm -rf "$tmp"
+
+          tmp=$(mktemp -d)
+          tar -xzf "$bin_tar" -C "$tmp"
+          binary=$(find "$tmp" -name g3data-rs -type f)
+          file "$binary"
+          test -x "$binary" || { echo "::error::the binary lost its executable bit"; exit 1; }
+          rm -rf "$tmp"
 
       - name: Package (macOS .app)
         if: runner.os == 'macOS'
@@ -156,7 +203,6 @@ jobs:
           path: |
             dist/*.zip
             dist/*.tar.gz
-            dist/*.AppImage
           if-no-files-found: error
           retention-days: 30
 

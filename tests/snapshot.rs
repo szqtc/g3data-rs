@@ -511,6 +511,35 @@ fn values_window(dir: &Path) {
     render(&mut cx, values, dir, "values-6-window");
     println!("values: the table window opened");
 
+    // The two columns split whatever width the table is given, so narrowing the
+    // window must pull the second column's header left and widening it must push
+    // it right — the width is the window's, not a fixed 200 px.
+    let y_header_x = |cx: &mut HeadlessAppContext, width: f32| {
+        cx.update_window(values, |_, window, cx| {
+            window.resize(size(px(width), px(560.)));
+            // The headless platform does not push the new size by itself; a real
+            // window gets this from the platform's resize callback.
+            window.bounds_changed(cx);
+        })
+        .expect("the values window is open");
+        // The first frame measures the table and stores its width, the second
+        // one sizes the columns from it.
+        render(cx, values, dir, &format!("values-7-width-{width:.0}-a"));
+        render(cx, values, dir, &format!("values-7-width-{width:.0}"));
+        cx.update_window(values, |_, window, _| {
+            window.find_by_label("y").bounds().origin.x
+        })
+        .expect("the values window is open")
+    };
+    let narrow = y_header_x(&mut cx, 420.);
+    let wide = y_header_x(&mut cx, 860.);
+    assert!(
+        wide > narrow + px(150.),
+        "the columns must follow the window width: the y header sat at {narrow:?} in a 420 px \
+         window and at {wide:?} in an 860 px one"
+    );
+    println!("values: the columns follow the window width ({narrow:?} -> {wide:?})");
+
     // The values window belongs to the graph window: closing the latter must
     // take it down, which exercises `close_orphaned`'s Root -> view lookup.
     cx.update_window(window, |_, window, _| window.remove_window())

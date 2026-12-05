@@ -1,16 +1,26 @@
 #!/usr/bin/env bash
 #
-# Build a Linux application directory (AppDir) with the desktop entry and the
-# freedesktop icon set, then package it as a .tar.gz and, when appimagetool is
-# available, as an AppImage. `--install` instead copies the binary, desktop
-# entry and icons into a prefix so the application menu shows the icon.
+# Build the Linux deliverables.
+#
+# Two tarballs come out of this script, each holding one runnable artefact and
+# nothing else:
+#
+#   dist/g3data-rs-<version>-linux-<arch>.tar.gz
+#       the plain build output: `target/release/g3data-rs` (or `debug/`), one file.
+#   dist/g3data-rs-<version>-linux-<arch>.AppImage.tar.gz
+#       the AppImage, a single-file executable built from an AppDir with the
+#       desktop entry and the freedesktop icon set (only when appimagetool is
+#       available). Tarballing it keeps its executable bit across downloads that
+#       do not preserve Unix modes.
+#
+# An AppDir (`dist/g3data-rs.AppDir/`) is assembled on the way — appimagetool
+# needs it — and left on disk, but it is an intermediate, not a deliverable.
+# `--install` instead copies the binary, desktop entry and icons into a prefix so
+# the application menu shows the icon.
 #
 # Usage:
 #   ./scripts/make-linux-app.sh
-#       Build release and write:
-#         dist/g3data-rs.AppDir/
-#         dist/g3data-rs-<version>-linux-<arch>.tar.gz
-#         dist/g3data-rs-<version>-linux-<arch>.AppImage   (if appimagetool exists)
+#       Build release and write the two tarballs above.
 #
 #   ./scripts/make-linux-app.sh --install
 #       Install to ~/.local (binary, .desktop, all hicolor icons).
@@ -119,6 +129,7 @@ BIN="target/$PROFILE/$APP_NAME"
 APPDIR="dist/$OUT_NAME.AppDir"
 ARCHIVE="dist/$OUT_NAME-$VERSION-linux-$ARCH.tar.gz"
 APPIMAGE="dist/$OUT_NAME-$VERSION-linux-$ARCH.AppImage"
+APPIMAGE_ARCHIVE="$APPIMAGE.tar.gz"
 
 for size in "${ICON_SIZES[@]}"; do
     [[ -f "$ICON_SRC/${size}x${size}/apps/$APP_NAME.png" ]] || {
@@ -198,6 +209,11 @@ install -Dm644 "$ICON_SRC/512x512/apps/$APP_NAME.png" "$APPDIR/$APP_NAME.png"
 ln -s "$APP_NAME.png" "$APPDIR/.DirIcon"
 install -Dm644 "$DESKTOP_SRC" "$APPDIR/usr/share/applications/$APP_NAME.desktop"
 cp -a "$ICON_SRC" "$APPDIR/usr/share/icons/"
+# `cp -a` keeps whatever mode the working tree has; on a filesystem without Unix
+# permissions (a Windows checkout mounted into WSL, for instance) that is 777 for
+# everything. Normalise, so the archive only marks the two executables as such.
+find "$APPDIR/usr/share/icons" -type d -exec chmod 755 {} +
+find "$APPDIR/usr/share/icons" -type f -exec chmod 644 {} +
 
 cat > "$APPDIR/AppRun" <<'APPRUN'
 #!/bin/sh
@@ -207,22 +223,40 @@ exec "$HERE/usr/bin/g3data-rs" "$@"
 APPRUN
 chmod +x "$APPDIR/AppRun"
 
-echo "==> archiving"
-tar -C dist -czf "$ARCHIVE" "$(basename "$APPDIR")"
+echo "==> archiving the binary"
+# One executable, nothing else: this is the plain cargo output.
+tar -C "$(dirname "$BIN")" -czf "$ARCHIVE" "$(basename "$BIN")"
 
 if command -v appimagetool >/dev/null 2>&1; then
     echo "==> AppImage"
-    ARCH="$ARCH" appimagetool "$APPDIR" "$APPIMAGE"
+    # appimagetool is itself an AppImage: without /dev/fuse it has to unpack
+    # itself first, which is what this env var asks for (it is a no-op when FUSE
+    # is available). `--no-appstream` is passed when the tool knows it, so a
+    # missing appdata file is not reported as an error.
+    extra=()
+    if APPIMAGE_EXTRACT_AND_RUN=1 appimagetool --help 2>&1 | grep -q -- '--no-appstream'; then
+        extra+=(--no-appstream)
+    fi
+    if ARCH="$ARCH" APPIMAGE_EXTRACT_AND_RUN=1 appimagetool "${extra[@]}" "$APPDIR" "$APPIMAGE"; then
+        chmod 755 "$APPIMAGE"
+        # Tarballed, so the executable bit survives browsers and file managers
+        # that drop Unix modes on extraction.
+        echo "==> archiving the AppImage"
+        tar -C dist -czf "$APPIMAGE_ARCHIVE" "$(basename "$APPIMAGE")"
+    else
+        echo "warning: appimagetool failed; keeping the binary tarball only" >&2
+        rm -f "$APPIMAGE" "$APPIMAGE_ARCHIVE"
+    fi
 else
-    echo "note: appimagetool not found; leaving AppDir and .tar.gz only"
-    echo "      install appimagetool to also get a single-file AppImage"
+    echo "note: appimagetool not found; keeping the binary tarball only"
+    echo "      install appimagetool to also get the AppImage"
 fi
 
 echo
 echo "built:"
-echo "  $APPDIR"
-echo "  $ARCHIVE"
-[[ -f "$APPIMAGE" ]] && echo "  $APPIMAGE"
+echo "  $ARCHIVE            (the binary)"
+[[ -f "$APPIMAGE_ARCHIVE" ]] && echo "  $APPIMAGE_ARCHIVE   (the AppImage)"
+[[ -f "$APPIMAGE" ]] && echo "  $APPIMAGE   (same file, not tarballed)"
+echo "  $APPDIR   (intermediate tree; appimagetool needs it)"
 echo
-echo "run without installing: $APPDIR/AppRun"
 echo "install into the menu:  ./scripts/make-linux-app.sh --install"

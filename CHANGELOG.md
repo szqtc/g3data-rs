@@ -8,13 +8,34 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 ## [Unreleased]
 
+### Added
+
+- The Linux deliverables are two tarballs with one runnable artefact each:
+  `g3data-rs-<version>-linux-x86_64.tar.gz` (the plain `target/release/g3data-rs` binary) and
+  `g3data-rs-<version>-linux-x86_64.AppImage.tar.gz` (the AppImage). The CI workflow installs
+  `appimagetool` to produce the second, then unpacks both and checks that the binary and the
+  AppImage kept their executable bits. The AppDir is now an intermediate tree for `appimagetool`,
+  not something that gets shipped.
+
+### Documentation
+
+- README (both languages): how to pass a file and options to each packaged form — the AppImage, the
+  executable inside a macOS `.app`, the Windows `.exe` — plus what each package contains and the
+  current test counts (64 unit tests / 44 snapshots on WSL, 65 / 42 on Windows; the Linux X11 desktop
+  row keeps its 2026-12-01 numbers, since only WSL ran the newer suite).
+- PORTING.md: the Values column sizing and the headless `Window::bounds_changed` trap are in the
+  regression list, and every per-platform section says which numbers were measured when.
+
 ### Changed
 
+- The Values table's `x` and `y` columns split the width the table is laid out at instead of
+  sitting at a fixed 200 px each, so the readout follows the window as it is resized — and the
+  horizontal scrollbar that used to appear at every size is gone.
 - Packages now carry the application and nothing else beside it: no README, PORTING, CHANGELOG,
   licence text or screenshots at the top level. The Windows `.zip` is a single `g3data-rs.exe` (its
   icon is embedded in the executable), the macOS `.app` holds the binary, `Info.plist` and its
-  `.icns`, and the Linux AppDir holds `AppRun`, `usr/bin/g3data-rs`, the `.desktop` entry and the
-  hicolor icon set — the resources each platform needs to look and launch like an app.
+  `.icns`, and each Linux tarball holds one file (the binary, or the AppImage) — the resources each
+  platform needs to look and launch like an app.
 
 ## [0.3.0] - 2026-12-01
 
