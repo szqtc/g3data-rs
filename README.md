@@ -73,14 +73,14 @@ what to install instead of failing silently.
 ## Platform support
 
 Four environments have been tested: macOS on Apple Silicon, Linux X11, WSL2 (Ubuntu 24.04) and
-Windows 11. Each row below is that platform's **own last run**: the 2026-12-05 suite ran on WSL and
-Windows, while Linux X11 and macOS still carry their 2026-12-01 numbers. Wayland has only been
+Windows 11. Each row below is that platform's **own last run**: the 2026-12-06 suite ran on macOS,
+the 2026-12-05 suite on WSL and Windows, while Linux X11 still carries its 2026-12-01 numbers. Wayland has only been
 prepared at the code level — there was no real Wayland desktop session to test on.
 
 | Platform | Build | Automated tests | UI / runtime | Packaging |
 | --- | --- | --- | --- | --- |
-| macOS (Apple Silicon, Rust 1.100) | ✅ no warnings | ✅ **61/61** + 40 snapshots (2026-12-01; the three unit tests and four frames added since are not re-run here) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine | ✅ `make-macOS-app.sh` |
-| Linux X11 (Rust 1.100) | ✅ no warnings | ✅ **61/61** + 40 snapshots (2026-12-01; the newer tests were run on WSL, not on a desktop) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified | ✅ `make-linux-app.sh` |
+| macOS (Apple Silicon, Rust 1.100) | ✅ no warnings | ✅ **64/64** + 44 snapshots (2026-12-06) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine | ✅ `make-macOS-app.sh` |
+| Linux X11 (Rust 1.100) | ✅ no warnings | ✅ **61/61** + 40 snapshots (2026-12-01; the newer tests were run on WSL and macOS, not on a desktop) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified | ✅ `make-linux-app.sh` |
 | Linux Wayland | builds (`libwayland-dev`) | ⏳ never run inside a Wayland session | ⏳ full screen, drag and drop, fractional scaling and portal dialogs untested | ⏳ same as X11 |
 | WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **64/64** + 44 snapshots (2026-12-05, including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
 | Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **65/65** + 42 snapshots (2026-12-05; EPS skipped without Ghostscript) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
