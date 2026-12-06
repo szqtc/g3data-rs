@@ -8,6 +8,8 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-06
+
 ### Added
 
 - The Linux deliverables are two tarballs with one runnable artefact each:
@@ -21,8 +23,8 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 - README (both languages): how to pass a file and options to each packaged form — the AppImage, the
   executable inside a macOS `.app`, the Windows `.exe` — plus what each package contains and the
-  current test counts (64 unit tests / 44 snapshots on WSL, 65 / 42 on Windows; the Linux X11 desktop
-  row keeps its 2026-12-01 numbers, since only WSL ran the newer suite).
+  current test counts (64 unit tests / 44 snapshots on macOS and WSL, 65 / 42 on Windows; the Linux
+  X11 desktop row keeps its 2026-12-01 numbers, since only macOS and WSL ran the newer suite).
 - PORTING.md: the Values column sizing and the headless `Window::bounds_changed` trap are in the
   regression list, and every per-platform section says which numbers were measured when.
 
@@ -133,6 +135,7 @@ original's layout, menus, shortcuts, mouse handling and output format.
 - Native dialogues, native full screen, GTK2 colours mapped onto `gpui-component`, macOS `.app`
   bundle, and an opt-in `gpui-fast` build of the same code.
 
-[Unreleased]: https://github.com/szqtc/g3data-rs/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/szqtc/g3data-rs/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/szqtc/g3data-rs/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/szqtc/g3data-rs/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/szqtc/g3data-rs/releases/tag/v0.2.0

@@ -1,4 +1,4 @@
-# g3data-rs (GPUI 重写版)
+# g3data-rs (GPUI Kit 重写版)
 
 **简体中文** | [English](README.md)
 
@@ -23,7 +23,7 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 `gpui_platform`、`gpui-base` 与 `gpui-component` 的版本，避免它们彼此错位。
 
 - 原版 g3data：作者 J. Frantz、P. Novak，主页 <https://github.com/pn2200/g3data>
-- 本软件 g3data-rs：作者 Whale-chan、Z.-Q. Shen，版本 0.3.0，项目主页 <https://github.com/szqtc/g3data-rs>
+- 本软件 g3data-rs：作者 Whale-chan、Z.-Q. Shen，版本 0.3.1，项目主页 <https://github.com/szqtc/g3data-rs>
 
 各版本之间的改动记在 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -65,21 +65,21 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 ## 平台支持状态
 
 四个环境实测过：macOS Apple Silicon、Linux X11、WSL2（Ubuntu 24.04）、
-Windows 11。下表每一行是**该平台自己最后一次实跑**：2026-12-05 那轮跑在 WSL 与 Windows 上，
-macOS 与 Linux X11 仍是 2026-12-01 的数字。Wayland 只做了代码路径与构建层面的准备，没有真实桌面
+Windows 11。下表每一行是**该平台自己最后一次实跑**：2026-12-06 那轮跑在 macOS 与 Linux X11 上，
+2026-12-05 那轮跑在 WSL 与 Windows 上。Wayland 只做了代码路径与构建层面的准备，没有真实桌面
 会话可测。
 
 | 平台 | 构建 | 自动化测试 | 界面 / 运行 | 打包 |
 | --- | --- | --- | --- | --- |
-| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01；此后新增的 3 个单测与 4 帧未在 macOS 复跑） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
-| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ **61/61** + 离屏快照 40 张（2026-12-01；新增用例只在 WSL 跑过） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
+| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **64/64** + 离屏快照 44 张（2026-12-06 复跑） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
+| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ **64/64** + 离屏快照 44 张（2026-12-06 复跑） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
 | WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **64/64** + 快照 44 张（2026-12-05 复跑，含 EPS） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
 | Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **65/65** + 离屏快照 42 张（2026-12-05 复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
 
 测试数为什么不一样：`the_windows_disk_utility_is_not_used_as_imagemagick` 只在 Windows 上编译
 （它检查 `%SystemRoot%\System32\convert.exe` 不会被当成 ImageMagick），所以新代码下 Windows
-是 62、其余平台是 61。写 CI 断言时不要写死同一个总数。
+是 65、其余平台是 64。写 CI 断言时不要写死同一个总数。
 
 ### 各平台的差异
 
@@ -433,9 +433,9 @@ g3data-rs [OPTIONS] [FILE]...
 每种包装形态都能接同样这些参数，因为它们最后跑的都是同一个二进制：
 
 ```sh
-./g3data-rs-0.3.0-linux-x86_64.AppImage graph.png          # Linux 单文件
-./g3data-rs-0.3.0-linux-x86_64.AppImage --help
-./g3data-rs-0.3.0-linux-x86_64.AppImage --lgx --lgy --x0 0 --x1 10 fig.pdf
+./g3data-rs-0.3.1-linux-x86_64.AppImage graph.png          # Linux 单文件
+./g3data-rs-0.3.1-linux-x86_64.AppImage --help
+./g3data-rs-0.3.1-linux-x86_64.AppImage --lgx --lgy --x0 0 --x1 10 fig.pdf
 g3data-rs.exe graph.png                                    # Windows
 ```
 
@@ -673,9 +673,10 @@ cargo run --release --features gpui-fast      # 直接用
 ```
 
 引擎只是 feature flag，同一套命令跑同一份代码：`cargo test -r --features gpui-fast --lib` 与
-`G3DATA_SNAPSHOT_DIR=… cargo test -r --features gpui-fast --test snapshot`。最近一次全绿是在
-Values 表列宽改动之前（macOS 与 Linux X11；About 对话框两帧各差 1 个像素——抗锯齿，其余逐字节
-相同）。CI 不覆盖这套引擎，Windows / WSL 也未测。
+`G3DATA_SNAPSHOT_DIR=… cargo test -r --features gpui-fast --test snapshot`。2026-12-06 的结果：
+macOS 64/64，44 张快照与默认引擎逐字节相同；Linux X11 64/64 + 44 张，其中 About 两帧各差
+1 个像素（抗锯齿）、其余 42 张相同，另外首次冷跑在全部断言通过后退出时 SIGSEGV 一次，之后
+6 次复跑均正常。CI 不覆盖这套引擎，Windows / WSL 也未测。
 
 测试用的示例图 `tests/example_figure.{png,jpg,pdf,svg,eps}` 由 `tests/make_example_figure.py`
 （matplotlib）生成，脚本会把文件写到当前目录，所以要在 `tests/` 里运行：

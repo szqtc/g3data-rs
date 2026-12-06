@@ -1,8 +1,8 @@
 [package]
 name = "g3data-rs"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
-description = "A program for grabbing data from scanned graphs (GPUI rewrite)"
+description = "A program for grabbing data from scanned graphs (GPUI Kit rewrite)"
 license = "GPL-2.0-or-later"
 authors = ["Whale-chan", "Z.-Q. Shen"]
 default-run = "g3data-rs"
