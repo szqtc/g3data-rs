@@ -83,6 +83,60 @@ fn cross(a: [f64; 2], b: [f64; 2]) -> f64 {
     a[0] * b[1] - a[1] * b[0]
 }
 
+/// The calibrated axes, in the form both the forward transform and its error
+/// estimate need: the two axis vectors in image space, the determinant of the
+/// pair, and the control values in the space they are interpolated in (`log10`
+/// for a logarithmic axis, matching the `log10` labels in the UI).
+///
+/// A point `p` is expressed as `alpha` along the x axis and `beta` along the y
+/// axis — the affine (possibly skewed) projection the original g3data computes
+/// with its `alpha`/`beta` formulas.
+struct Calibration {
+    x0: [f64; 2],
+    y0: [f64; 2],
+    x: [f64; 2],
+    y: [f64; 2],
+    determinant: f64,
+    values: [f64; 4],
+}
+
+impl Calibration {
+    fn new(control: &ControlPoints, x_log: bool, y_log: bool) -> Option<Self> {
+        let [Some(x0), Some(x1), Some(y0), Some(y1)] = control.image else {
+            return None;
+        };
+        let coords = &control.values;
+        Some(Self {
+            x0,
+            y0,
+            x: [x1[0] - x0[0], x1[1] - x0[1]],
+            y: [y1[0] - y0[0], y1[1] - y0[1]],
+            determinant: cross(
+                [x1[0] - x0[0], x1[1] - x0[1]],
+                [y1[0] - y0[0], y1[1] - y0[1]],
+            ),
+            values: [
+                if x_log { coords[0].log10() } else { coords[0] },
+                if x_log { coords[1].log10() } else { coords[1] },
+                if y_log { coords[2].log10() } else { coords[2] },
+                if y_log { coords[3].log10() } else { coords[3] },
+            ],
+        })
+    }
+
+    /// Where the point sits along the x axis, 0 at the first control point and 1
+    /// at the second.
+    fn alpha(&self, p: [f64; 2]) -> f64 {
+        cross([p[0] - self.x0[0], p[1] - self.x0[1]], self.y) / self.determinant
+    }
+
+    /// Where the point sits along the y axis, 0 at the first control point and 1
+    /// at the second.
+    fn beta(&self, p: [f64; 2]) -> f64 {
+        cross(self.x, [p[0] - self.y0[0], p[1] - self.y0[1]]) / self.determinant
+    }
+}
+
 /// Convert a point from document coordinates using the two calibrated axes.
 pub fn calc_point_value(
     x_pos: f64,
@@ -91,33 +145,19 @@ pub fn calc_point_value(
     x_log: bool,
     y_log: bool,
 ) -> PointValue {
-    let [Some(x0), Some(x1), Some(y0), Some(y1)] = control.image else {
+    let Some(calibration) = Calibration::new(control, x_log, y_log) else {
         return PointValue {
             x: f64::NAN,
             y: f64::NAN,
         };
     };
-    let x = [x1[0] - x0[0], x1[1] - x0[1]];
-    let y = [y1[0] - y0[0], y1[1] - y0[1]];
-    let determinant = cross(x, y);
-    let coords = &control.values;
+    let values = &calibration.values;
 
-    // Recalculate the control point values on a base-10 log axis, matching the
-    // log10 labels in the UI. The base cancels between this transform and the
-    // inverse below (v = v1 * (v2/v1)^t), so the digitized values are the same
-    // as the original C implementation's log()/exp() pair.
-    let rlc = [
-        if x_log { coords[0].log10() } else { coords[0] },
-        if x_log { coords[1].log10() } else { coords[1] },
-        if y_log { coords[2].log10() } else { coords[2] },
-        if y_log { coords[3].log10() } else { coords[3] },
-    ];
-
-    let alpha = cross([x_pos - x0[0], y_pos - x0[1]], y) / determinant;
-    let beta = cross(x, [x_pos - y0[0], y_pos - y0[1]]) / determinant;
-
+    // The base cancels between this transform and the inverse below
+    // (v = v1 * (v2/v1)^t), so the digitized values are the same as the original
+    // C implementation's log()/exp() pair.
     let map_x = |alpha: f64| -> f64 {
-        let value = alpha * (rlc[1] - rlc[0]) + rlc[0];
+        let value = alpha * (values[1] - values[0]) + values[0];
         if x_log {
             10f64.powf(value)
         } else {
@@ -125,7 +165,7 @@ pub fn calc_point_value(
         }
     };
     let map_y = |beta: f64| -> f64 {
-        let value = beta * (rlc[3] - rlc[2]) + rlc[2];
+        let value = beta * (values[3] - values[2]) + values[2];
         if y_log {
             10f64.powf(value)
         } else {
@@ -134,19 +174,25 @@ pub fn calc_point_value(
     };
 
     PointValue {
-        x: map_x(alpha),
-        y: map_y(beta),
+        x: map_x(calibration.alpha([x_pos, y_pos])),
+        y: map_y(calibration.beta([x_pos, y_pos])),
     }
 }
 
 /// The picking error of a digitized point, in value units.
 ///
-/// Ported from the tail of the original `CalcPointValue`: the value is sampled
-/// one pixel either side of the clicked one (on the diagonal, exactly as the
-/// original does) and a quarter of the difference is taken as the error. On a
-/// linear axis that works out to half a pixel worth of value — the rounding of
-/// the click itself; on a logarithmic axis it becomes a small fraction of the
-/// reading, which is the honest way to state it there.
+/// A click is good to about half a pixel, so the error is half a pixel times the
+/// gradient of the value field: `0.5 * |dV/dpixel|`. On an upright axis that is
+/// the same number the original g3data produced — it sampled one pixel either
+/// side of the click, on the diagonal, and divided the difference by four, which
+/// is half a pixel of value there.
+///
+/// The two formulations part ways as soon as an axis is skewed: the original's
+/// diagonal walk mixes both axes, so a y axis tilted one way inflates the x
+/// error (by up to 41 % at 45°) and a tilt the other way collapses it (exactly
+/// 0 at 45°, which would then be read as "infinite precision" and print eight
+/// decimals). The gradient keeps the estimate honest for any axis orientation,
+/// and on a logarithmic axis it stays a fraction of the reading, as it should.
 pub fn calc_point_error(
     x_pos: f64,
     y_pos: f64,
@@ -154,11 +200,46 @@ pub fn calc_point_error(
     x_log: bool,
     y_log: bool,
 ) -> PointValue {
-    let ahead = calc_point_value(x_pos + 1.0, y_pos + 1.0, control, x_log, y_log);
-    let behind = calc_point_value(x_pos - 1.0, y_pos - 1.0, control, x_log, y_log);
+    let Some(calibration) = Calibration::new(control, x_log, y_log) else {
+        return PointValue {
+            x: f64::NAN,
+            y: f64::NAN,
+        };
+    };
+    let values = &calibration.values;
+    let (x, y) = (calibration.x, calibration.y);
+    let determinant = calibration.determinant;
+
+    // alpha and beta at the click, and their gradients in image space:
+    // alpha = cross(p - x0, y)/det, so d(alpha)/d(px) = y[1]/det and
+    // d(alpha)/d(py) = -y[0]/det (similarly for beta, with x).
+    let alpha = calibration.alpha([x_pos, y_pos]);
+    let beta = calibration.beta([x_pos, y_pos]);
+    let d_alpha = [y[1] / determinant, -y[0] / determinant];
+    let d_beta = [-x[1] / determinant, x[0] / determinant];
+
+    let slope_x = values[1] - values[0];
+    let slope_y = values[3] - values[2];
+
+    // A logarithmic axis maps the interpolated exponent through 10^(), which
+    // scales its gradient by ln(10) * value.
+    let scale_x = if x_log {
+        std::f64::consts::LN_10 * 10f64.powf(alpha * slope_x + values[0])
+    } else {
+        1.0
+    };
+    let scale_y = if y_log {
+        std::f64::consts::LN_10 * 10f64.powf(beta * slope_y + values[2])
+    } else {
+        1.0
+    };
+
+    let gradient_x = scale_x * slope_x;
+    let gradient_y = scale_y * slope_y;
+
     PointValue {
-        x: ((ahead.x - behind.x) / 4.0).abs(),
-        y: ((ahead.y - behind.y) / 4.0).abs(),
+        x: 0.5 * (gradient_x * d_alpha[0]).hypot(gradient_x * d_alpha[1]),
+        y: 0.5 * (gradient_y * d_beta[0]).hypot(gradient_y * d_beta[1]),
     }
 }
 
@@ -310,7 +391,12 @@ pub fn format_g(value: f64, precision: usize) -> String {
         return "-nan".to_string();
     }
     if value.is_infinite() {
-        return if value.is_sign_negative() { "-inf" } else { "inf" }.to_string();
+        return if value.is_sign_negative() {
+            "-inf"
+        } else {
+            "inf"
+        }
+        .to_string();
     }
 
     let precision = precision.max(1);
@@ -393,7 +479,12 @@ pub fn format_scientific(value: f64, digits: usize) -> String {
         return "-nan".to_string();
     }
     if value.is_infinite() {
-        return if value.is_sign_negative() { "-inf" } else { "inf" }.to_string();
+        return if value.is_sign_negative() {
+            "-inf"
+        } else {
+            "inf"
+        }
+        .to_string();
     }
 
     let digits = digits.clamp(1, 17);
@@ -409,7 +500,12 @@ pub fn format_general(value: f64, digits: usize) -> String {
         return "-nan".to_string();
     }
     if value.is_infinite() {
-        return if value.is_sign_negative() { "-inf" } else { "inf" }.to_string();
+        return if value.is_sign_negative() {
+            "-inf"
+        } else {
+            "inf"
+        }
+        .to_string();
     }
 
     let digits = digits.clamp(1, 17) as i32;
@@ -598,9 +694,15 @@ mod tests {
             PointValue { x: 2.0, y: 3.0 },
         ];
         order_points(&mut points, PointOrdering::ByX);
-        assert_eq!(points.iter().map(|p| p.x).collect::<Vec<_>>(), vec![1.0, 2.0, 3.0]);
+        assert_eq!(
+            points.iter().map(|p| p.x).collect::<Vec<_>>(),
+            vec![1.0, 2.0, 3.0]
+        );
         order_points(&mut points, PointOrdering::ByY);
-        assert_eq!(points.iter().map(|p| p.y).collect::<Vec<_>>(), vec![1.0, 3.0, 5.0]);
+        assert_eq!(
+            points.iter().map(|p| p.y).collect::<Vec<_>>(),
+            vec![1.0, 3.0, 5.0]
+        );
     }
 
     #[test]
@@ -613,10 +715,16 @@ mod tests {
             (2, PointValue { x: 2.0, y: 3.0 }),
         ];
         order_by(&mut rows, PointOrdering::ByX, |row| &row.1);
-        assert_eq!(rows.iter().map(|row| row.0).collect::<Vec<_>>(), vec![1, 2, 0]);
+        assert_eq!(
+            rows.iter().map(|row| row.0).collect::<Vec<_>>(),
+            vec![1, 2, 0]
+        );
 
         order_by(&mut rows, PointOrdering::ByY, |row| &row.1);
-        assert_eq!(rows.iter().map(|row| row.0).collect::<Vec<_>>(), vec![0, 2, 1]);
+        assert_eq!(
+            rows.iter().map(|row| row.0).collect::<Vec<_>>(),
+            vec![0, 2, 1]
+        );
     }
 
     #[test]
@@ -662,7 +770,10 @@ mod tests {
             encode_export(Path::new("/tmp/points.CSV"), &values),
             b"x,y\n1,2.5\n".to_vec()
         );
-        assert_eq!(&encode_export(Path::new("/tmp/points.npy"), &values)[..6], b"\x93NUMPY");
+        assert_eq!(
+            &encode_export(Path::new("/tmp/points.npy"), &values)[..6],
+            b"\x93NUMPY"
+        );
     }
 
     #[test]
@@ -748,14 +859,61 @@ mod tests {
     }
 
     #[test]
-    fn point_error_is_a_quarter_of_the_neighbouring_pixels() {
+    fn point_error_is_half_a_pixel_of_the_value_gradient() {
         let control = linear_control();
-        // 100 px across 10 units: 0.1 per pixel, so the two-pixel sample spans
-        // 0.2 and a quarter of that is 0.05.
+        // 100 px across 10 units: the gradient is 0.1 per pixel, and half a
+        // pixel of it is 0.05 — the same number the original's two-pixel sample
+        // produced on an upright axis.
         let error = calc_point_error(60.0, 50.0, &control, false, false);
         assert!((error.x - 0.05).abs() < 1e-9, "x error {}", error.x);
-        // 80 px down 100 units: 1.25 per pixel, a quarter of 2.5 is 0.625.
+        // 80 px down 100 units: 1.25 per pixel, half of it is 0.625.
         assert!((error.y - 0.625).abs() < 1e-9, "y error {}", error.y);
+    }
+
+    #[test]
+    fn a_skewed_axis_keeps_the_error_honest() {
+        // The y axis leans 45 degrees: its direction is (-1, -1)/sqrt(2), so
+        // moving one pixel right *and* one pixel down leaves `alpha` unchanged.
+        // The original's diagonal sample therefore reported an error of exactly
+        // 0 here — "infinitely precise" — and the table would have printed eight
+        // decimals. The gradient still says half a pixel along a diagonal, which
+        // is sqrt(2) times the upright case.
+        let mut control = linear_control();
+        let step = 80.0 / 2f64.sqrt();
+        control.image[3] = Some([
+            control.image[2].unwrap()[0] - step,
+            control.image[2].unwrap()[1] - step,
+        ]);
+        let error = calc_point_error(60.0, 50.0, &control, false, false);
+        let expected = 0.5 * (10.0 / 100.0) * std::f64::consts::SQRT_2;
+        assert!(
+            (error.x - expected).abs() < 1e-9,
+            "x error {} (expected {expected})",
+            error.x
+        );
+        assert!(error.x > 0.0, "a skewed axis must not report zero error");
+    }
+
+    #[test]
+    fn a_logarithmic_axis_scales_the_error_with_the_reading() {
+        // A decade per 50 px: at 100 the gradient is ln(10) * 100 / 50 per pixel.
+        let mut control = linear_control();
+        control.values = [1.0, 1000.0, 1.0, 1000.0];
+        let error = calc_point_error(60.0, 50.0, &control, true, true);
+        let value = calc_point_value(60.0, 50.0, &control, true, true);
+        let expected = 0.5 * std::f64::consts::LN_10 * value.x * (3.0 / 100.0);
+        assert!(
+            (error.x - expected).abs() < 1e-6 * expected,
+            "x error {} (expected {expected})",
+            error.x
+        );
+        // And the y axis: 80 px per three decades.
+        let expected_y = 0.5 * std::f64::consts::LN_10 * value.y * (3.0 / 80.0);
+        assert!(
+            (error.y - expected_y).abs() < 1e-6 * expected_y,
+            "y error {} (expected {expected_y})",
+            error.y
+        );
     }
 
     #[test]

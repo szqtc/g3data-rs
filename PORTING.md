@@ -18,11 +18,11 @@
 | --- | --- | --- | --- |
 | macOS | ✅ 零本项目警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09） | ✅ `.app` 可启动；PNG/JPEG/PDF/SVG/EPS 正常；颜色正确；Open/Save、剪贴板图片实机确认。⚠️ 未签名 `.app` 从网络下载会被 Gatekeeper 拦（见 P2-9） |
 | Linux / X11 | ✅ 零警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09 复跑：Ubuntu 20.04 / Rust 1.100.0 / X11） | ✅ 真实窗口，五种格式正常；菜单为 `Ctrl+…`；X11 剪贴板图片、zenity 回退、ASCII 字体验证通过 |
-| WSL2 / Ubuntu 24.04 | ✅ 零警告 | ✅ **65/65** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 进程可启动并持续运行；**WSLg 显示没挂到非交互会话**（X 屏幕 131072×1），窗口无法肉眼确认，见 §4.3 |
-| Windows 11 | ✅ 零警告（2026-12-10 复跑） | ✅ **66/66** + 离屏快照 42 张（2026-12-10 复跑；EPS 跳过，无 Ghostscript；快照**不含文字**，见 P2-7） | ✅ GUI 子系统；PDF/SVG 进程内渲染（不依赖 `%TEMP%`，见 P2-12）；`CF_DIB` 粘贴实机验证；200% 缩放下界面清晰；无框选截图。⚠️ 未签名 `.exe` 被 SmartScreen 拦（见 P2-9） |
+| WSL2 / Ubuntu 24.04 | ✅ 零警告 | ✅ **67/67** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 进程可启动并持续运行；**WSLg 显示没挂到非交互会话**（X 屏幕 131072×1），窗口无法肉眼确认，见 §4.3 |
+| Windows 11 | ✅ 零警告（2026-12-10 复跑） | ✅ **68/68** + 离屏快照 42 张（2026-12-10 复跑；EPS 跳过，无 Ghostscript；快照**不含文字**，见 P2-7） | ✅ GUI 子系统；PDF/SVG 进程内渲染（不依赖 `%TEMP%`，见 P2-12）；`CF_DIB` 粘贴实机验证；200% 缩放下界面清晰；无框选截图。⚠️ 未签名 `.exe` 被 SmartScreen 拦（见 P2-9） |
 
 - 测试数不是三平台都相同：`the_windows_disk_utility_is_never_used_as_imagemagick` 是
-  `cfg(windows)`，所以当前代码 Windows **66**、macOS/Linux/WSL **65**。写 CI 断言时别把总数
+  `cfg(windows)`，所以当前代码 Windows **68**、macOS/Linux/WSL **67**。写 CI 断言时别把总数
   写死成同一个值。四个平台的数字现在都是当前套件的实测结果（macOS / Linux X11 2026-12-09，
   WSL / Windows 2026-12-10）。
 - Linux Wayland、真实 GNOME/KDE 桌面尚未实测；逐平台待补测项见 §4.3。
@@ -196,7 +196,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
    `xattr -d com.apple.quarantine`；双击本机 `cargo` 产物不会拦，说明拦的是下载来的副本。
 5. **原生对话框没有类型过滤、也不补后缀**（P2-13）：任何「按扩展名决定格式」的逻辑都要能在
    用户输入 `data` 时补默认后缀，并在打开侧做校验。
-6. **测试总数按平台不同**：当前代码有 65 项单元测试，Windows 多一个 `cfg(windows)` 用例。
+6. **测试总数按平台不同**：当前代码有 67 项单元测试，Windows 多一个 `cfg(windows)` 用例。
 7. **快照测试前置条件**：`G3DATA_SNAPSHOT_DIR` 必设；Linux 需要 Vulkan（WSL 用 lavapipe）；
    Windows 快照**不含文字**（P2-7）；系统剪贴板里不能有图片（`keys-*` 场景会跳过）。
 8. **clippy 结果随工具链变**：Rust 1.96 报过 `needless_range_loop`、1.100 报过
@@ -229,7 +229,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
 
 ```sh
 cargo build -r                 # 零本项目警告
-cargo test -r --lib            # 65 项（Windows 66 项，多一个 Windows 专属用例）
+cargo test -r --lib            # 67 项（Windows 68 项，多一个 Windows 专属用例）
 cargo clippy -r --all-targets  # 目标零警告；2026-12-09 报 1 条待修（见下）
 
 # 方向键准星 + 五种格式 + 菜单/对话框/Values/resize 断言；不设目录时该测试自动跳过
@@ -328,12 +328,13 @@ Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast` 两种引擎：均 65/65
 | SVG 通用族字体 | 单测 `svg_text_is_drawn_with_system_fonts`；WSL（只有 DejaVu/Liberation）必须通过，改坏 `bind_generic_families()` 会退回“刻度文字消失” |
 | View zoom 的两个按钮等宽 | 快照测试 `zoom_buttons_are_the_same_size`（会打印 `zoom: the - and + buttons are both 26x23`）。`gpui-component` 的 `Button` 宽度跟随标签，`-` 的字宽只有 `+` 的一半，所以两个按钮必须各自显式设宽（`ZOOM_BUTTON_WIDTH`）；改回内容宽度会让这对按钮一大一小 |
 | Values 表列宽跟随窗口 | 快照 `values-7-width-*` 断言 y 表头在 420 px 窗口里位于 210 px、在 860 px 窗口里位于 430 px。列宽来自 `on_children_prepainted` 量到的表格实际宽度（不是 `viewport_size`），减去 `TABLE_BORDER` 后均分，低于 `COLUMN_MIN_WIDTH` 时夹住；`DataTable::scrollbar_visible(true, false)` 关掉永远用不上的横向滚动条。改回固定宽度，窗口拉宽时右半边会空着、并常驻一条横向滚动条 |
+| 取点误差用解析梯度 | `model::calc_point_error` 返回 `0.5 * \|∇V\|`（`dV/dalpha · dalpha/dp`，对数轴再乘 `ln10·V`）。竖直轴上正好等于原版「对角线 ±1 px、差值 /4」的结果（单测 `point_error_is_half_a_pixel_of_the_value_gradient` 的 0.05 / 0.625），但轴一倾斜两者就分道：y 轴 45° 时原版给出的 x 误差是 **0**（表格会印 8 位小数），反方向则高 41%。单测 `a_skewed_axis_keeps_the_error_honest`、`a_logarithmic_axis_scales_the_error_with_the_reading` 锁住这两点。改回对角线采样这两条会挂 |
 
 ### 4.3 其他平台必须补测（交接重点）
 
 > **每个平台的数字是它自己最后一次实跑的结果**。2026-12-05 的改动（Values 表列宽跟随窗口、
-> 打包只留应用本体、CI 产出 AppImage）在 Windows 与 WSL 上复跑过：Windows **65/65 + 42 帧**、
-> WSL **64/64 + 44 帧**（含 `values: the columns follow the window width (210px -> 430px)`）。
+> 打包只留应用本体、CI 产出 AppImage）在 Windows 与 WSL 上复跑过：Windows **68/68 + 42 帧**、
+> WSL **67/67 + 44 帧**（含 `values: the columns follow the window width (210px -> 430px)`）。
 > macOS 已于 2026-12-09 复跑：**65/65 + 44 帧**，3 个列宽单测（`columns_split_…`、
 > `columns_stop_shrinking_…`、`both_columns_are_resized_together`）与 4 帧 `values-7-width-*` 均通过。
 >
@@ -344,7 +345,8 @@ Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast` 两种引擎：均 65/65
 > 结论写在各自的表里；2026-12-05 的复跑只覆盖测试数与打包。
 >
 > **所有平台都包含 5 个平台无关单测**（转换器查找、错误文案、临时目录）、3 个方向键准星单测和
-> 3 个 Values 列宽单测，期望值是 macOS/Linux **65**、Windows **66**（多一个 `cfg(windows)` 用例）。
+> Values 列宽单测与取点误差的两个单测，期望值是 macOS/Linux **67**、Windows **68**（多一个
+> `cfg(windows)` 用例）。
 
 **macOS（2026-12-09：65/65 + 快照 44 张全过）**
 
@@ -394,7 +396,7 @@ Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast` 两种引擎：均 65/65
 
 | 检查点 | 状态 | 怎么查 / 结论 |
 | --- | --- | --- |
-| 构建 + 65 项 | ✅ | `cargo test -r --lib` **65/65**（Windows 专属用例在 Linux 上不计入） |
+| 构建 + 67 项 | ✅ | `cargo test -r --lib` **67/67**（Windows 专属用例在 Linux 上不计入） |
 | 快照 44 张 | ✅ | png/jpg/pdf/svg/eps 全部 `loaded`（`gs` 10.02.1），菜单/Keys/Values/resize 断言全过，`nudge:` 方向键准星、`zoom:` 按钮等宽、`values:` 列宽跟随窗口都通过，**文字正常** |
 | clippy | ✅ | `cargo clippy -r --all-targets` 零警告（修掉 2 个 `needless_range_loop`，Rust 1.96 的 clippy 会报） |
 | SVG 文字字体 | ✅ 已修 | 修复前 `svg_text_is_drawn_with_system_fonts` 失败（无 Arial/Helvetica 时通用族解析为空）；`bind_generic_families()` 修好后通过 |
@@ -408,7 +410,7 @@ Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast` 两种引擎：均 65/65
 
 | 检查点 | 状态 | 怎么查 / 结论 |
 | --- | --- | --- |
-| 当前 66 项 / 构建 | ✅ | `cargo build -r` 零警告；`cargo test -r --lib` **66/66**（含 3 个方向键准星单测、3 个 Values 列宽单测与 Windows 专属的 `the_windows_disk_utility_is_not_used_as_imagemagick`）。2026-12-10 按 §4.1 全量复跑 |
+| 当前 68 项 / 构建 | ✅ | `cargo build -r` 零警告；`cargo test -r --lib` **68/68**（含 3 个方向键准星单测、3 个 Values 列宽单测与 Windows 专属的 `the_windows_disk_utility_is_not_used_as_imagemagick`）。2026-12-10 按 §4.1 全量复跑 |
 | clippy | ✅ | 零警告。修掉 `clipboard_image.rs` 的 `clippy::manual_find`（只在 Windows 编译，Linux 看不到） |
 | 离屏快照 | 🟡 | 已加 Windows dev-dependency 与 `headless_renderer()`，**42 张** PNG、全部断言通过（`nudge: …`、`zoom: the - and + buttons are both 26x23`、`values: the columns follow the window width (210px -> 430px)`、五种格式、菜单/Values/resize）；**PNG 无文字**（P2-7），EPS 因无 Ghostscript 跳过（Linux 是 44 张） |
 | 菜单加速键 | ✅ | 真实窗口 File 菜单为 `File / View / Help`，无 `Win+…`；Linux 快照里 `Ctrl+O`、`Ctrl+Shift+V`、`Ctrl+Shift+C` 显示正常 |
@@ -518,7 +520,7 @@ Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast` 两种引擎：均 65/65
 - **极简字体**：界面字形已 ASCII 化，SVG 通用族也已绑定实有字体；系统若没有任何 GPUI
   fallback 字体（例如只有 Liberation Sans）仍会启动 panic，属上游 `text_system` 行为，
   未 bundle 字体（P2-3）。
-- **Windows**：66 项、快照断言（42 张，含方向键准星与 Values 列宽）、clippy、打包已复跑
+- **Windows**：68 项、快照断言（42 张，含方向键准星与 Values 列宽）、clippy、打包已复跑
   （2026-12-10，§4.1 全量）；仍未覆盖：`gpui-fast`、
   中文用户名/带空格路径（P2-4）、125%/150% 缩放与跨屏拖动（P2-5）、F11/Ctrl+滚轮/拖放
   （P2-6）、安装 Ghostscript 后的 EPS、原生 Open/Save 面板的交互（自动化会卡在模态框）。

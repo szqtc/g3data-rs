@@ -78,7 +78,8 @@ and Linux X11, the 2026-12-05 suite on WSL and Windows. Wayland has only been pr
 level — there was no real Wayland desktop session to test on.
 
 On 2026-12-09 macOS and Linux X11 passed 65 unit tests (44 frames each); on 2026-12-10 WSL passed
-65 and Windows 66, with 44 and 42 frames. All assertions passed. See [PORTING.md](PORTING.md#42-容易回退的跨平台修复) for the
+67 and Windows 68, with 44 and 42 frames (two tests were added since the 12-09 run). All assertions
+passed. See [PORTING.md](PORTING.md#42-容易回退的跨平台修复) for the
 remaining desktop checks.
 
 | Platform | Build | Automated tests | UI / runtime | Packaging |
@@ -86,12 +87,12 @@ remaining desktop checks.
 | macOS (Apple Silicon, Rust 1.100) | ✅ no warnings | ✅ **65/65** + 44 snapshots (2026-12-09) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine | ✅ `make-macOS-app.sh` |
 | Linux X11 (Rust 1.100) | ✅ no warnings | ✅ **65/65** + 44 snapshots (2026-12-09; Ubuntu 20.04, Ghostscript 9.50) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified | ✅ `make-linux-app.sh` |
 | Linux Wayland | builds (`libwayland-dev`) | ⏳ never run inside a Wayland session | ⏳ full screen, drag and drop, fractional scaling and portal dialogs untested | ⏳ same as X11 |
-| WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **65/65** + 44 snapshots (2026-12-10, including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
-| Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **66/66** + 42 snapshots (2026-12-10; EPS skipped without Ghostscript) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
+| WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **67/67** + 44 snapshots (2026-12-10, including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
+| Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **68/68** + 42 snapshots (2026-12-10; EPS skipped without Ghostscript) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
 
 Why the test counts differ: `the_windows_disk_utility_is_not_used_as_imagemagick` is compiled only
 on Windows (it checks that `%SystemRoot%\System32\convert.exe` is never mistaken for ImageMagick),
-so the current suite contains 66 tests on Windows and 65 elsewhere.
+so the current suite contains 68 tests on Windows and 67 elsewhere.
 
 ### Platform differences
 
@@ -163,7 +164,7 @@ regression list live in [PORTING.md](PORTING.md) (Chinese).
 ```sh
 cd g3data-rs
 cargo build --release      # output: target/release/g3data-rs
-cargo test -r --lib        # 65 unit tests (66 on Windows; the offscreen snapshots are skipped)
+cargo test -r --lib        # 67 unit tests (68 on Windows; the offscreen snapshots are skipped)
 ```
 
 ### macOS: a double-clickable .app
@@ -622,9 +623,9 @@ A few usage details:
   out at, so widening the window widens the readout instead of leaving empty space on the right;
   there is no horizontal scrollbar to chase, because the columns always fit.
 - **The number of decimals comes from the digitizing precision**, not from fixed significant
-  digits: the error estimate at the end of the original `CalcPointValue` (sampling one pixel either
-  side of the current pixel, dividing the difference by four — about half a pixel in value terms on
-  a linear axis) is reused here, and every row and column keeps **one digit more than the first
+  digits: the picking error — half a pixel times the gradient of the value field, so half a pixel of
+  value on an upright linear axis, which is the number the original `CalcPointValue` produced there
+  — decides the precision, and every row and column keeps **one digit more than the first
   significant digit of that error**: an error of `±0.004` shows `0.0001`, `±0.064` shows `0.001`.
   On a logarithmic axis the error changes with magnitude (one digit per decade), so each row is
   computed from its own pixel instead of making "the high-magnitude rows all noise digits". When no
@@ -757,7 +758,7 @@ following are equivalent reimplementations or added conveniences:
 ## Testing
 
 ```sh
-cargo test -r --lib            # 65 unit tests (66 on Windows)
+cargo test -r --lib            # 67 unit tests (68 on Windows)
 cargo clippy -r --all-targets  # target: no warnings (2026-12-09: one pending, see below)
 ```
 

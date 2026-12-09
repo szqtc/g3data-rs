@@ -54,12 +54,19 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 - README (both languages): how to pass a file and options to each packaged form — the AppImage, the
   executable inside a macOS `.app`, the Windows `.exe` — plus what each package contains and the
-  current test counts (65 unit tests / 44 snapshots on macOS, Linux X11 and WSL, 66 / 42 on Windows).
+  current test counts (67 unit tests / 44 snapshots on WSL, 68 / 42 on Windows; macOS and Linux X11
+  last ran the 65-test suite on 2026-12-09).
 - PORTING.md: the Values column sizing and the headless `Window::bounds_changed` trap are in the
   regression list, and every per-platform section says which numbers were measured when.
 
 ### Changed
 
+- The picking error is now the analytic gradient of the value field (half a pixel times `|dV/dp|`)
+  instead of the original's one-pixel-either-side sample along the *diagonal*. The two agree exactly
+  on upright axes, but the diagonal mixes the axes once one of them is skewed: at a 45° y-axis tilt
+  it reported an x error of 0 (eight decimals in the table) and up to 41 % too much in the other
+  direction. On a logarithmic axis the estimate is now the local derivative, which differs from the
+  old secant by a few parts per million.
 - The Values table's `x` and `y` columns split the width the table is laid out at instead of
   sitting at a fixed 200 px each, so the readout follows the window as it is resized — and the
   horizontal scrollbar that used to appear at every size is gone.

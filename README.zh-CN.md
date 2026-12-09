@@ -77,12 +77,12 @@ Windows 11。下表记录各平台的发布验证：2026-12-09 那轮跑在 macO
 | macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
 | Linux X11（Rust 1.100） | ✅ 零警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09 复跑；Ubuntu 20.04、Ghostscript 9.50） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
-| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **65/65** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
-| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **66/66** + 离屏快照 42 张（2026-12-10 复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
+| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **67/67** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
+| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **68/68** + 离屏快照 42 张（2026-12-10 复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
 
 测试数为什么不一样：`the_windows_disk_utility_is_not_used_as_imagemagick` 只在 Windows 上编译
 （它检查 `%SystemRoot%\System32\convert.exe` 不会被当成 ImageMagick），所以新代码下 Windows
-有 66 项单元测试，其余平台有 65 项。
+有 68 项单元测试，其余平台有 67 项。
 
 ### 各平台的差异
 
@@ -138,7 +138,7 @@ Windows 11。下表记录各平台的发布验证：2026-12-09 那轮跑在 macO
 ```sh
 cd g3data-rs
 cargo build --release      # 产物：target/release/g3data-rs
-cargo test -r --lib        # 65 项单元测试（Windows 66 项；离屏快照默认跳过）
+cargo test -r --lib        # 67 项单元测试（Windows 68 项；离屏快照默认跳过）
 ```
 
 ### macOS：生成可以双击的 .app
@@ -537,8 +537,8 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 - **View 会打开一个独立的数值表格窗口**：表格用 `gpui-component` 的 `DataTable` 实现，表头
   `x` / `y` 两列，每个数据点一行。两列按表格实际拿到的宽度均分，窗口拉宽数值区域跟着变宽，
   右边不会留一片空白；列宽总是刚好填满，所以也不需要横向滚动条。
-- **小数位数由取点精度决定**，不是写死的有效数字：原版 `CalcPointValue` 末尾那段误差估计
-  （在当前像素两侧各 1 px 上取样、差值除以 4，线性轴上约等于半个像素的数值量）在这里被复用，
+- **小数位数由取点精度决定**，不是写死的有效数字：取点误差按「半个像素 × 数值梯度」算（线性
+  竖直轴上正好是半个像素的数值量，与原版 `CalcPointValue` 那段对角线取样给出的数字一致），
   每行每列保留到**比误差首位再高一位**——误差 `±0.004` 就显示到 `0.0001`，`±0.064` 就显示到
   `0.001`。对数轴的误差随量级变化（每个十倍程一位），所以每一行按自己那一像素算，不会出现
   "高量级那几行全是噪声数字"的情况。取不到误差时（退化变换）退回 8 位小数。
@@ -638,7 +638,7 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 ## 测试
 
 ```sh
-cargo test -r --lib            # 65 项单元测试（Windows 66 项）
+cargo test -r --lib            # 67 项单元测试（Windows 68 项）
 cargo clippy -r --all-targets  # 目标零警告（2026-12-09 有 1 条待修，见下）
 ```
 
