@@ -7,7 +7,7 @@
 ![INTERFACE.png](INTERFACE.png)
 
 `g3data-rs` 是一个跨平台工具，用来从图形（曲线图、散点图等）中提取数值：打开一张图片，用四个
-控制点标定 X/Y 轴的刻度，然后逐个点击数据点，程序就会按双线性插值换算出每个点的数值并导出。
+控制点标定 X/Y 轴的刻度，然后逐个点击数据点，程序就会按仿射变换换算出每个点的数值并导出。
 
 除了 PNG/JPEG 等位图，它也可以直接打开 **PDF、PostScript/EPS、SVG** 这类矢量文档：PDF 与
 SVG 在进程内光栅化（不需要额外安装），PostScript/EPS 交给 Ghostscript；第一页渲染成位图后
@@ -107,7 +107,7 @@ Windows 11。下表每一行是**该平台自己最后一次实跑**：2026-12-0
 **Linux / WSL**
 
 - 文件对话框优先走 XDG portal；没有 `XDG_CURRENT_DESKTOP` 的会话（SSH/X 转发、纯 X11）
-  直接用 `zenity` / `kdialog`，桌面会话里 portal 5 秒不响应也会回退。可用
+  若已安装 `zenity` / `kdialog` 则直接使用。桌面会话里 portal 明确报错时才自动回退。可用
   `G3DATA_FILE_DIALOG=portal|fallback` 强制选择。
 - WSLg 下程序启动时自动改走 X11；可用 `G3DATA_DISPLAY=x11|wayland` 覆盖。
 - **非交互 `wsl.exe` 会话（CI、服务方式调起）没有可用显示**：X 屏幕是 `131072×1`，程序能
@@ -190,8 +190,8 @@ Liberation 这类不在 GPUI fallback 列表中的字体，GPUI 会在启动时 
 
 打开/保存优先走 XDG Desktop Portal（`xdg-desktop-portal` + 桌面环境的 backend），主流桌面
 环境默认已安装。SSH/X 转发、纯 X11 等没有 `XDG_CURRENT_DESKTOP` 的会话里，portal backend
-常常连不上显示；程序会直接用 `zenity`（或 `kdialog`）打开文件对话框，桌面会话里 portal
-5 秒不响应也会回退。两者都没有时才会弹出错误说明，不会「点了没反应」。
+常常连不上显示，程序会直接使用已安装的 `zenity` 或 `kdialog`。桌面会话里，程序会等待
+用户完成选择，portal 明确报错时才自动回退。若 portal 卡住，可以用下面的环境变量强制使用辅助对话框。
 
 可以用 `G3DATA_FILE_DIALOG=portal` 强制原生 portal，或 `G3DATA_FILE_DIALOG=fallback`
 强制 zenity/kdialog。
@@ -522,10 +522,9 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
   或一长串零：`1e-6`、`2.3456e7`、`1.3e-32`。尾数最多 5 位小数并去掉多余的 0。
 - **透明背景会自动铺白**：带 alpha 的 PNG/GIF 等先与白色合成再显示，否则灰色视口会从图里透
   出来，细曲线几乎看不见。合成发生在缩放之前，也不会在缩放时引入黑边。
-- **坐标轴没校准时不能保存，也不能看表**：点 `Save As…` 或 `View` 会先检查四个参考点
-  （X1 / X2 / Y1 / Y2）是否都在图上放好、四个数值框是否都填了；缺任意一项就弹
-  "Axes are not calibrated..." 且不打开保存对话框 / 表格窗口，避免导出一堆 `nan`。这条检查
-  优先于「还没有数据点」的检查，所以先标定再取点是顺的。
+- **坐标轴标定有效后才能保存和看表**。请放好四个参考点，并为每条轴输入两个不同的有限数值。
+  对数轴的数值必须为正。同一轴上的两个参考点须分开，两条轴也须有足够的夹角。
+  Save As 和 View 会先检查标定，再检查是否已经取点。
 - **View 会打开一个独立的数值表格窗口**：表格用 `gpui-component` 的 `DataTable` 实现，表头
   `x` / `y` 两列，每个数据点一行。两列按表格实际拿到的宽度均分，窗口拉宽数值区域跟着变宽，
   右边不会留一片空白；列宽总是刚好填满，所以也不需要横向滚动条。
@@ -566,6 +565,12 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 
 这里只记「为什么这么做」和实现层面的取舍；功能有无请看上面的对照表。为了在不依赖 GTK 的前提
 下保持外观和手感，以下几处是等价的替代实现或新增的便利功能：
+
+- **四点标定使用仿射变换。** X1、X2 的连线定义 X 轴，Y1、Y2 的连线定义 Y 轴。两轴可整体
+  旋转，也可以斜交。求 X 时，沿平行于 Y 轴的方向把取点投到 X 轴上，再由 X1、X2 的标定值
+  换算；求 Y 时交换两轴。原版 C 已能处理许多斜交情形，但公式分别除以 X 轴的水平分量和
+  Y 轴的垂直分量。图表旋转 90° 后，两轴仍然正交，这两个分量却都为零。Rust 版改用二维
+  行列式求解，并拒绝平行或近乎平行的轴。
 
 - 控件来自 `gpui-component`：菜单栏是三枚带下拉菜单的 `Button`（菜单项的动作、快捷键提示、
   禁用态与勾选态都由组件生成），轴值输入框是 `Input`/`InputState`，复选框、单选框分别是
@@ -629,9 +634,8 @@ cargo test -r --lib            # 64 项单元测试（Windows 65 项）
 cargo clippy -r --all-targets  # 零警告（换 Rust 版本后要重跑，lint 会变）
 ```
 
-`src/model.rs` 中的数值逻辑（`CalcPointValue` 双线性插值、对数轴、`%g`/`%.5f`
-格式化、读数用的科学计数法、数值表格的两种显示格式、复制用的制表符文本、`sscanf("%lf")`
-前缀解析、排序（含表格行「值 + 源索引」的排序）、按扩展名选择导出格式）有单元测试，用来保证与 C 版本结果一致；`src/vector.rs`
+`src/model.rs` 的单元测试覆盖仿射标定（包括旋转 90° 与平行轴）、对数轴、完整有限数值
+解析、读数格式化、排序和导出格式。`src/vector.rs`
 有矢量格式识别、参数替换、转换器探测、Windows Ghostscript 可执行名、Windows 系统目录里的
 同名磁盘工具不会被当成 ImageMagick、错误文案的第一句必须是内置渲染器的原因、**进程内渲染**
 （用仓库里的 `tests/example_figure.pdf` 和一个临时 SVG，检查分辨率随 dpi 提高）以及

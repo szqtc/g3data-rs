@@ -1,10 +1,8 @@
 //! Core data model of g3data, ported from the original C implementation
 //! (`points.c`, `sort.c`, `main.h`).
 //!
-//! The math is kept numerically equivalent to the original: a graph is
-//! digitized by specifying two points on the x axis and two points on the y
-//! axis, and every other pixel is mapped onto the value space with a bilinear
-//! (optionally logarithmic) transform.
+//! Two reference points on each axis define an affine transform from
+//! document coordinates to axis values, with optional logarithmic scaling.
 
 use std::path::Path;
 
@@ -27,21 +25,20 @@ pub enum PointOrdering {
 
 /// The four control points that anchor the pixel -> value transform.
 ///
-/// `image` holds pixel coordinates inside the (possibly rescaled) image;
+/// `image` holds coordinates relative to the first raster of the document;
 /// `values` holds the corresponding graph values typed in by the user.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ControlPoints {
-    pub image: [[i32; 2]; 4],
+    pub image: [Option<[f64; 2]>; 4],
     pub values: [f64; 4],
-    /// Whether the text entry of each control point currently holds text.
-    /// (The original checks the entry contents, not the parsed numbers.)
+    /// Whether each control point currently has a parsed axis value.
     pub filled: [bool; 4],
 }
 
 impl Default for ControlPoints {
     fn default() -> Self {
         Self {
-            image: [[-1; 2]; 4],
+            image: [None; 4],
             values: [0.0; 4],
             filled: [false; 4],
         }
@@ -50,7 +47,7 @@ impl Default for ControlPoints {
 
 impl ControlPoints {
     pub fn is_set(&self, index: usize) -> bool {
-        self.image[index][0] != -1 || self.image[index][1] != -1
+        self.image[index].is_some()
     }
 
     pub fn any_set(&self) -> bool {
@@ -61,14 +58,20 @@ impl ControlPoints {
         self.filled.iter().all(|f| *f)
     }
 
-    /// Whether the graph can be converted to data coordinates at all.
-    ///
-    /// Both halves of every reference point are needed: without the image
-    /// positions `calc_point_value` divides by zero, and without the four
-    /// values the axes have no scale. This is the same guard the status
-    /// readout uses, extended to the point positions.
-    pub fn is_calibrated(&self) -> bool {
-        (0..4).all(|i| self.is_set(i)) && self.all_values_filled()
+    pub fn is_calibrated(&self, x_log: bool, y_log: bool) -> bool {
+        let [Some(x0), Some(x1), Some(y0), Some(y1)] = self.image else {
+            return false;
+        };
+        let x = [x1[0] - x0[0], x1[1] - x0[1]];
+        let y = [y1[0] - y0[0], y1[1] - y0[1]];
+        let determinant = cross(x, y);
+        self.all_values_filled()
+            && self.values.iter().enumerate().all(|(index, value)| {
+                value.is_finite() && (!(if index < 2 { x_log } else { y_log }) || *value > 0.0)
+            })
+            && self.values[0] != self.values[1]
+            && self.values[2] != self.values[3]
+            && determinant.abs() > 1e-8 * x[0].hypot(x[1]) * y[0].hypot(y[1])
     }
 
     pub fn clear(&mut self) {
@@ -76,24 +79,28 @@ impl ControlPoints {
     }
 }
 
-/// Result of `CalcPointValue` in the original.
-///
-/// `x_log` / `y_log` select a base-10 logarithmic mapping for the respective
-/// axis. The pixel arguments are in image space.
+fn cross(a: [f64; 2], b: [f64; 2]) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+
+/// Convert a point from document coordinates using the two calibrated axes.
 pub fn calc_point_value(
-    x_pos: i32,
-    y_pos: i32,
+    x_pos: f64,
+    y_pos: f64,
     control: &ControlPoints,
     x_log: bool,
     y_log: bool,
 ) -> PointValue {
-    let c = &control.image;
+    let [Some(x0), Some(x1), Some(y0), Some(y1)] = control.image else {
+        return PointValue {
+            x: f64::NAN,
+            y: f64::NAN,
+        };
+    };
+    let x = [x1[0] - x0[0], x1[1] - x0[1]];
+    let y = [y1[0] - y0[0], y1[1] - y0[1]];
+    let determinant = cross(x, y);
     let coords = &control.values;
-
-    let x21 = (c[1][0] - c[0][0]) as f64;
-    let y21 = (c[1][1] - c[0][1]) as f64;
-    let x43 = (c[3][0] - c[2][0]) as f64;
-    let y43 = (c[3][1] - c[2][1]) as f64;
 
     // Recalculate the control point values on a base-10 log axis, matching the
     // log10 labels in the UI. The base cancels between this transform and the
@@ -106,15 +113,11 @@ pub fn calc_point_value(
         if y_log { coords[3].log10() } else { coords[3] },
     ];
 
-    let alpha_at = |x: f64, y: f64| -> f64 {
-        ((c[0][0] as f64 - x) - (c[0][1] as f64 - y) * (x43 / y43)) / (x21 - (y21 * x43) / y43)
-    };
-    let beta_at = |x: f64, y: f64| -> f64 {
-        ((c[2][1] as f64 - y) - (c[2][0] as f64 - x) * (y21 / x21)) / (y43 - (x43 * y21) / x21)
-    };
+    let alpha = cross([x_pos - x0[0], y_pos - x0[1]], y) / determinant;
+    let beta = cross(x, [x_pos - y0[0], y_pos - y0[1]]) / determinant;
 
     let map_x = |alpha: f64| -> f64 {
-        let value = -alpha * (rlc[1] - rlc[0]) + rlc[0];
+        let value = alpha * (rlc[1] - rlc[0]) + rlc[0];
         if x_log {
             10f64.powf(value)
         } else {
@@ -122,7 +125,7 @@ pub fn calc_point_value(
         }
     };
     let map_y = |beta: f64| -> f64 {
-        let value = -beta * (rlc[3] - rlc[2]) + rlc[2];
+        let value = beta * (rlc[3] - rlc[2]) + rlc[2];
         if y_log {
             10f64.powf(value)
         } else {
@@ -130,10 +133,9 @@ pub fn calc_point_value(
         }
     };
 
-    let (xp, yp) = (x_pos as f64, y_pos as f64);
     PointValue {
-        x: map_x(alpha_at(xp, yp)),
-        y: map_y(beta_at(xp, yp)),
+        x: map_x(alpha),
+        y: map_y(beta),
     }
 }
 
@@ -146,14 +148,14 @@ pub fn calc_point_value(
 /// the click itself; on a logarithmic axis it becomes a small fraction of the
 /// reading, which is the honest way to state it there.
 pub fn calc_point_error(
-    x_pos: i32,
-    y_pos: i32,
+    x_pos: f64,
+    y_pos: f64,
     control: &ControlPoints,
     x_log: bool,
     y_log: bool,
 ) -> PointValue {
-    let ahead = calc_point_value(x_pos + 1, y_pos + 1, control, x_log, y_log);
-    let behind = calc_point_value(x_pos - 1, y_pos - 1, control, x_log, y_log);
+    let ahead = calc_point_value(x_pos + 1.0, y_pos + 1.0, control, x_log, y_log);
+    let behind = calc_point_value(x_pos - 1.0, y_pos - 1.0, control, x_log, y_log);
     PointValue {
         x: ((ahead.x - behind.x) / 4.0).abs(),
         y: ((ahead.y - behind.y) / 4.0).abs(),
@@ -468,48 +470,12 @@ pub fn format_tsv(rows: &[(PointValue, [u8; 2])], number_format: NumberFormat) -
     output
 }
 
-/// Parse a leading float out of `text`, like `sscanf(text, "%lf")` does.
-///
-/// Returns `None` when no number could be parsed (the caller then keeps the
-/// previous value, exactly like the original does on an empty entry).
-pub fn parse_leading_f64(text: &str) -> Option<f64> {
-    let text = text.trim_start();
-    let mut end = 0;
-    let bytes = text.as_bytes();
-    let mut seen_digit = false;
-    let mut seen_dot = false;
-
-    while end < bytes.len() {
-        let c = bytes[end] as char;
-        match c {
-            '0'..='9' => seen_digit = true,
-            '.' if !seen_dot => seen_dot = true,
-            '-' | '+' if end == 0 => {}
-            'e' | 'E' if seen_digit => {
-                // Accept an exponent only if it is followed by digits.
-                let mut probe = end + 1;
-                if probe < bytes.len() && (bytes[probe] == b'-' || bytes[probe] == b'+') {
-                    probe += 1;
-                }
-                if probe < bytes.len() && bytes[probe].is_ascii_digit() {
-                    end = probe;
-                    while end < bytes.len() && bytes[end].is_ascii_digit() {
-                        end += 1;
-                    }
-                    break;
-                }
-                break;
-            }
-            _ => break,
-        }
-        end += 1;
-    }
-
-    if !seen_digit {
-        return None;
-    }
-
-    text[..end].parse::<f64>().ok()
+/// Parse a complete, finite axis value.
+pub fn parse_axis_value(text: &str) -> Option<f64> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
 }
 
 /// The options that can be provided on the command line.
@@ -570,7 +536,12 @@ mod tests {
     fn linear_control() -> ControlPoints {
         // A 100x100 plot area: x axis from 0..=10, y axis from 0..=100 (inverted).
         ControlPoints {
-            image: [[10, 90], [110, 90], [10, 90], [10, 10]],
+            image: [
+                Some([10.0, 90.0]),
+                Some([110.0, 90.0]),
+                Some([10.0, 90.0]),
+                Some([10.0, 10.0]),
+            ],
             values: [0.0, 10.0, 0.0, 100.0],
             filled: [true; 4],
         }
@@ -579,21 +550,21 @@ mod tests {
     #[test]
     fn linear_transform_maps_axis_points() {
         let control = linear_control();
-        let left = calc_point_value(10, 90, &control, false, false);
+        let left = calc_point_value(10.0, 90.0, &control, false, false);
         assert!((left.x - 0.0).abs() < 1e-9);
         assert!((left.y - 0.0).abs() < 1e-9);
 
-        let right = calc_point_value(110, 90, &control, false, false);
+        let right = calc_point_value(110.0, 90.0, &control, false, false);
         assert!((right.x - 10.0).abs() < 1e-9);
 
-        let top = calc_point_value(10, 10, &control, false, false);
+        let top = calc_point_value(10.0, 10.0, &control, false, false);
         assert!((top.y - 100.0).abs() < 1e-9);
     }
 
     #[test]
     fn linear_transform_midpoint() {
         let control = linear_control();
-        let mid = calc_point_value(60, 50, &control, false, false);
+        let mid = calc_point_value(60.0, 50.0, &control, false, false);
         assert!((mid.x - 5.0).abs() < 1e-9);
         assert!((mid.y - 50.0).abs() < 1e-9);
     }
@@ -601,16 +572,21 @@ mod tests {
     #[test]
     fn logarithmic_transform_maps_decades() {
         let control = ControlPoints {
-            image: [[0, 0], [100, 0], [0, 0], [0, 100]],
+            image: [
+                Some([0.0, 0.0]),
+                Some([100.0, 0.0]),
+                Some([0.0, 0.0]),
+                Some([0.0, 100.0]),
+            ],
             values: [1.0, 100.0, 1.0, 1000.0],
             filled: [true; 4],
         };
-        let point = calc_point_value(50, 50, &control, true, true);
+        let point = calc_point_value(50.0, 50.0, &control, true, true);
         assert!((point.x - 10.0).abs() < 1e-6);
         assert!((point.y - 31.6227766016838).abs() < 1e-6);
         // A quarter of the way along a 1..100 decade is 10^0.5, not 25.75.
         // This also guards the log10/powf pair against the old ln/exp values.
-        let quarter = calc_point_value(25, 50, &control, true, true);
+        let quarter = calc_point_value(25.0, 50.0, &control, true, true);
         assert!((quarter.x - 10f64.powf(0.5)).abs() < 1e-6);
     }
 
@@ -776,7 +752,7 @@ mod tests {
         let control = linear_control();
         // 100 px across 10 units: 0.1 per pixel, so the two-pixel sample spans
         // 0.2 and a quarter of that is 0.05.
-        let error = calc_point_error(60, 50, &control, false, false);
+        let error = calc_point_error(60.0, 50.0, &control, false, false);
         assert!((error.x - 0.05).abs() < 1e-9, "x error {}", error.x);
         // 80 px down 100 units: 1.25 per pixel, a quarter of 2.5 is 0.625.
         assert!((error.y - 0.625).abs() < 1e-9, "y error {}", error.y);
@@ -822,13 +798,15 @@ mod tests {
     }
 
     #[test]
-    fn parse_leading_number() {
-        assert_eq!(parse_leading_f64("12.5abc"), Some(12.5));
-        assert_eq!(parse_leading_f64(" -3"), Some(-3.0));
-        assert_eq!(parse_leading_f64(""), None);
-        assert_eq!(parse_leading_f64("abc"), None);
-        assert_eq!(parse_leading_f64("1e3"), Some(1000.0));
-        assert_eq!(parse_leading_f64("1e"), Some(1.0));
+    fn axis_values_require_a_complete_finite_number() {
+        assert_eq!(parse_axis_value("12.5abc"), None);
+        assert_eq!(parse_axis_value(" -3"), Some(-3.0));
+        assert_eq!(parse_axis_value(""), None);
+        assert_eq!(parse_axis_value("abc"), None);
+        assert_eq!(parse_axis_value("1e3"), Some(1000.0));
+        assert_eq!(parse_axis_value("1e"), None);
+        assert_eq!(parse_axis_value("1e999"), None);
+        assert_eq!(parse_axis_value("NaN"), None);
     }
 
     #[test]
@@ -844,24 +822,49 @@ mod tests {
     }
 
     #[test]
+    fn rotated_axes_map_the_center_and_parallel_axes_are_rejected() {
+        let mut control = ControlPoints {
+            image: [
+                Some([0.0, 100.0]),
+                Some([0.0, 0.0]),
+                Some([0.0, 100.0]),
+                Some([100.0, 100.0]),
+            ],
+            values: [0.0, 10.0, 0.0, 20.0],
+            filled: [true; 4],
+        };
+        assert!(control.is_calibrated(false, false));
+        assert_eq!(
+            calc_point_value(50.0, 50.0, &control, false, false),
+            PointValue { x: 5.0, y: 10.0 },
+        );
+        assert!(!control.is_calibrated(true, false));
+        control.image[3] = control.image[1];
+        assert!(!control.is_calibrated(false, false));
+    }
+
+    #[test]
     fn calibration_requires_every_position_and_every_value() {
         let mut control = ControlPoints::default();
-        assert!(!control.is_calibrated());
+        assert!(!control.is_calibrated(false, false));
 
-        for (index, position) in control.image.iter_mut().enumerate() {
-            *position = [10 + index as i32, 20 + index as i32];
-        }
+        control.image = [
+            Some([0.0, 0.0]),
+            Some([0.0, 100.0]),
+            Some([0.0, 0.0]),
+            Some([100.0, 0.0]),
+        ];
         // Positions alone are not enough: the axes still have no numbers.
-        assert!(!control.is_calibrated());
+        assert!(!control.is_calibrated(false, false));
 
         control.filled = [true; 4];
         control.values = [0.0, 10.0, 0.0, 5.0];
-        assert!(control.is_calibrated());
+        assert!(control.is_calibrated(false, false));
 
         control.filled[2] = false;
-        assert!(!control.is_calibrated());
+        assert!(!control.is_calibrated(false, false));
         control.filled[2] = true;
-        control.image[3] = [-1, -1];
-        assert!(!control.is_calibrated());
+        control.image[3] = None;
+        assert!(!control.is_calibrated(false, false));
     }
 }

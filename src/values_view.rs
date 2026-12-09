@@ -25,9 +25,8 @@ use std::path::PathBuf;
 
 use gpui::{
     div, prelude::*, px, rgb, size, AnyWindowHandle, App, Bounds, ClipboardItem, Context, Entity,
-    FocusHandle, FontWeight, FutureExt as _, IntoElement, ParentElement, Pixels, Render,
-    SharedString, Styled, Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds,
-    WindowId, WindowOptions,
+    FocusHandle, FontWeight, IntoElement, ParentElement, Pixels, Render, SharedString, Styled,
+    Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowId, WindowOptions,
 };
 use gpui_kit::component::{
     alert::Alert,
@@ -463,6 +462,9 @@ impl ValuesView {
     /// starting directory as the graph window's Save As.
     fn do_save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let values = self.values();
+        if values.is_empty() {
+            return;
+        }
         let directory = self.save_directory.clone();
         let use_fallback = crate::file_dialog::prefer_fallback();
         let rx = if use_fallback {
@@ -482,22 +484,12 @@ impl ValuesView {
 
             let result = match rx {
                 None => fallback(async_cx).await,
-                Some(rx) => {
-                    let executor = async_cx.background_executor();
-                    let answer = match crate::file_dialog::portal_timeout() {
-                        Some(limit) => rx.with_timeout(limit, executor).await,
-                        None => Ok(rx.await),
-                    };
-                    match answer {
-                        Ok(Ok(Ok(Some(path)))) => Ok(Some(path)),
-                        Ok(Ok(Ok(None))) => return,
-                        Ok(Ok(Err(error))) => {
-                            Err(format!("Could not open the save dialog: {error:#}"))
-                        }
-                        Ok(Err(_)) => return,
-                        Err(_) => fallback(async_cx).await,
-                    }
-                }
+                Some(rx) => match rx.await {
+                    Ok(Ok(path)) => Ok(path),
+                    Ok(Err(_)) if crate::file_dialog::can_fall_back() => fallback(async_cx).await,
+                    Ok(Err(error)) => Err(format!("Could not open the save dialog: {error:#}")),
+                    Err(_) => return,
+                },
             };
 
             let path = match result {
@@ -673,6 +665,7 @@ impl ValuesView {
                             .small()
                             .h(px(23.))
                             .w(px(BUTTON_WIDTH))
+                            .disabled(!has_rows)
                             .on_click(
                                 cx.listener(|this, _event, window, cx| this.do_save_as(window, cx)),
                             ),

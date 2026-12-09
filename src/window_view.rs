@@ -6,9 +6,9 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, div, point, prelude::*, px, rgb, size, transparent_black, AnyWindowHandle, App, Bounds,
-    ContentMask, Context, CursorStyle, Entity, FocusHandle, Focusable as _, FutureExt as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, Point, Render, ScrollEvent, SharedString, Styled, Subscription, Window,
+    ContentMask, Context, CursorStyle, Entity, FocusHandle, Focusable as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    Point, Render, ScrollEvent, SharedString, Styled, Subscription, Window,
 };
 
 use gpui_kit::component::{
@@ -125,12 +125,16 @@ struct ScrollMetrics {
 /// Everything the digitized values are computed from, so the values window can
 /// skip a rebuild when a notification was about something else (the graph
 /// window notifies on every mouse move).
-pub(crate) type ValuesKey = (Vec<(i32, i32)>, ControlPoints, bool, bool);
+pub(crate) type ValuesKey = (Vec<(f64, f64)>, ControlPoints, bool, bool);
 
 pub struct G3dataView {
     doc: Option<ImageDoc>,
 
     load_options: LoadOptions,
+    document_generation: u64,
+    load_generation: u64,
+    /// Dimensions of the first raster, which defines the measurement coordinates.
+    measurement_size: (u32, u32),
 
     control: ControlPoints,
     /// The four axis-value fields, from the component library's input engine.
@@ -142,7 +146,7 @@ pub struct G3dataView {
     entry_enabled: [bool; 4],
     pending: Option<usize>,
 
-    points: Vec<(i32, i32)>,
+    points: Vec<(f64, f64)>,
     /// Index into `points` of the point selected in the values table, which is
     /// drawn with a ring around it so a row can be found on the image.
     highlight: Option<usize>,
@@ -264,6 +268,9 @@ impl G3dataView {
             fit_pending: false,
             fit_scheduled: false,
             detail_job: false,
+            document_generation: 0,
+            load_generation: 0,
+            measurement_size: (1, 1),
             screen_scale: 1.0,
             cursor: None,
             keyboard_nudged: false,
@@ -287,11 +294,7 @@ impl G3dataView {
         };
 
         match initial {
-            Some(InitialImage::Path(path)) => {
-                if let Err(message) = this.load_document(&path, &options, cx) {
-                    this.error_message = Some(message.into());
-                }
-            }
+            Some(InitialImage::Path(path)) => this.load_document(path, options.clone(), cx),
             Some(InitialImage::Loaded(doc)) => this.install_document(doc, &options, cx),
             None => {}
         }
@@ -307,22 +310,51 @@ impl G3dataView {
         self.load_options.clone()
     }
 
-    pub fn load_document(
-        &mut self,
-        path: &Path,
-        options: &LoadOptions,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        let doc = image_doc::load(path, options)?;
-        self.install_document(doc, options, cx);
-        Ok(())
+    fn load_document(&mut self, path: PathBuf, options: LoadOptions, cx: &mut Context<Self>) {
+        self.load_generation += 1;
+        let generation = self.load_generation;
+        cx.spawn(async move |this, cx| {
+            let load_options = options.clone();
+            let loaded = cx
+                .background_spawn(async move { image_doc::load(&path, &load_options) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.load_generation == generation {
+                    match loaded {
+                        Ok(doc) => this.install_document(doc, &options, cx),
+                        Err(message) => this.show_error(message, cx),
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn raster_scale(&self) -> (f64, f64) {
+        self.doc.as_ref().map_or((1.0, 1.0), |doc| {
+            (
+                f64::from(doc.width) / f64::from(self.measurement_size.0),
+                f64::from(doc.height) / f64::from(self.measurement_size.1),
+            )
+        })
+    }
+
+    fn measurement_position(&self, x: i32, y: i32) -> (f64, f64) {
+        let (sx, sy) = self.raster_scale();
+        (f64::from(x) / sx, f64::from(y) / sy)
     }
 
     /// Install an already decoded image, discarding every measurement made on
     /// the previous one. Shared by file loading and in-memory screenshots.
     fn install_document(&mut self, doc: ImageDoc, options: &LoadOptions, cx: &mut Context<Self>) {
+        self.load_generation += 1;
+        self.document_generation += 1;
+        self.detail_job = false;
+        self.measurement_size = (doc.width, doc.height);
+        self.load_options = options.clone();
         self.doc = Some(doc);
         self.points.clear();
+        self.highlight = None;
         self.control = ControlPoints::default();
         self.entry_enabled = [false; 4];
         self.pending = None;
@@ -492,10 +524,9 @@ impl G3dataView {
 
     fn control_value_changed(&mut self, index: usize, cx: &mut Context<Self>) {
         let text = self.entries[index].read(cx).value();
-        self.control.filled[index] = !text.is_empty();
-        if let Some(value) = model::parse_leading_f64(&text) {
-            self.control.values[index] = value;
-        }
+        let value = model::parse_axis_value(&text);
+        self.control.filled[index] = value.is_some();
+        self.control.values[index] = value.unwrap_or_default();
         self.refresh_status();
         cx.notify();
     }
@@ -505,11 +536,12 @@ impl G3dataView {
             self.status = Default::default();
             return;
         };
-        if !self.control.all_values_filled() {
+        if !self.control.is_calibrated(self.x_log, self.y_log) {
             self.status = Default::default();
             return;
         }
 
+        let (x, y) = self.measurement_position(x, y);
         let value = model::calc_point_value(x, y, &self.control, self.x_log, self.y_log);
         self.status = [model::format_status(value.x), model::format_status(value.y)];
     }
@@ -538,6 +570,9 @@ impl G3dataView {
     /// picking error at that very pixel: a linear axis resolves the same number
     /// of digits everywhere, while a logarithmic one gains a digit per decade.
     pub(crate) fn rows_in(&self, ordering: PointOrdering) -> Vec<values_view::Row> {
+        if !self.control.is_calibrated(self.x_log, self.y_log) {
+            return Vec::new();
+        }
         let mut rows: Vec<values_view::Row> = self
             .points
             .iter()
@@ -633,7 +668,6 @@ impl G3dataView {
 
     fn do_open(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let options = self.load_options_snapshot();
-        let has_image = self.has_image();
         let use_fallback = crate::file_dialog::prefer_fallback();
         let rx = if use_fallback {
             None
@@ -653,30 +687,12 @@ impl G3dataView {
 
             let result = match rx {
                 None => fallback(cx).await,
-                Some(rx) => {
-                    let executor = cx.background_executor();
-                    let answer = match crate::file_dialog::portal_timeout() {
-                        Some(limit) => rx.with_timeout(limit, executor).await,
-                        None => Ok(rx.await),
-                    };
-                    match answer {
-                        Ok(Ok(Ok(Some(paths)))) => Ok(Some(paths)),
-                        // The user dismissed the dialog.
-                        Ok(Ok(Ok(None))) => return,
-                        // The platform could not show a dialog at all (on Linux
-                        // this is usually a missing xdg-desktop-portal).
-                        // Reporting it beats a menu entry that looks dead.
-                        Ok(Ok(Err(error))) => {
-                            Err(format!("Could not open the file dialog: {error:#}"))
-                        }
-                        // The dialog was dropped before answering; there is
-                        // nothing to report and no paths to open.
-                        Ok(Err(_)) => return,
-                        // The portal accepted the request but never answered.
-                        // Use zenity/kdialog instead; see `file_dialog`.
-                        Err(_) => fallback(cx).await,
-                    }
-                }
+                Some(rx) => match rx.await {
+                    Ok(Ok(paths)) => Ok(paths),
+                    Ok(Err(_)) if crate::file_dialog::can_fall_back() => fallback(cx).await,
+                    Ok(Err(error)) => Err(format!("Could not open the file dialog: {error:#}")),
+                    Err(_) => return,
+                },
             };
 
             let paths = match result {
@@ -690,16 +706,13 @@ impl G3dataView {
 
             let mut paths = paths.into_iter();
             if let Some(first) = paths.next() {
-                if !has_image {
-                    let _ = this.update(cx, |this, cx| {
-                        if let Err(message) = this.load_document(&first, &options, cx) {
-                            this.error_message = Some(message.into());
-                            cx.notify();
-                        }
-                    });
-                } else {
-                    cx.update(|cx| crate::open_window_for_path(cx, first, options.clone()));
-                }
+                let _ = this.update(cx, |this, cx| {
+                    if this.has_image() {
+                        crate::open_window_for_path(cx, first, options.clone());
+                    } else {
+                        this.load_document(first, options.clone(), cx);
+                    }
+                });
             }
             for path in paths {
                 cx.update(|cx| crate::open_window_for_path(cx, path, options.clone()));
@@ -714,9 +727,9 @@ impl G3dataView {
         // nothing but NaNs. Check this before the point count: placing points
         // is pointless until the axes are known, and reporting it first saves
         // the user a second error round-trip.
-        if !self.control.is_calibrated() {
+        if !self.control.is_calibrated(self.x_log, self.y_log) {
             self.error_message = Some(SharedString::from(
-                "Axes are not calibrated. Set all four reference points and their values before saving.",
+                "Axes are not calibrated. Set four valid reference points and axis values before saving.",
             ));
             cx.notify();
             return;
@@ -750,22 +763,12 @@ impl G3dataView {
 
             let result = match rx {
                 None => fallback(cx).await,
-                Some(rx) => {
-                    let executor = cx.background_executor();
-                    let answer = match crate::file_dialog::portal_timeout() {
-                        Some(limit) => rx.with_timeout(limit, executor).await,
-                        None => Ok(rx.await),
-                    };
-                    match answer {
-                        Ok(Ok(Ok(Some(path)))) => Ok(Some(path)),
-                        Ok(Ok(Ok(None))) => return,
-                        Ok(Ok(Err(error))) => {
-                            Err(format!("Could not open the save dialog: {error:#}"))
-                        }
-                        Ok(Err(_)) => return,
-                        Err(_) => fallback(cx).await,
-                    }
-                }
+                Some(rx) => match rx.await {
+                    Ok(Ok(path)) => Ok(path),
+                    Ok(Err(_)) if crate::file_dialog::can_fall_back() => fallback(cx).await,
+                    Ok(Err(error)) => Err(format!("Could not open the save dialog: {error:#}")),
+                    Err(_) => return,
+                },
             };
 
             let path = match result {
@@ -798,9 +801,9 @@ impl G3dataView {
     /// The table only makes sense once the axes are calibrated: before that
     /// every value is a NaN from a degenerate transform.
     fn do_view_values(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.control.is_calibrated() {
+        if !self.control.is_calibrated(self.x_log, self.y_log) {
             self.error_message = Some(SharedString::from(
-                "Axes are not calibrated. Set all four reference points and their values before viewing the values.",
+                "Axes are not calibrated. Set four valid reference points and axis values before viewing the values.",
             ));
             cx.notify();
             return;
@@ -858,11 +861,11 @@ impl G3dataView {
     /// Unlike `do_close`, the window itself stays alive so another file can
     /// be opened (or dropped) into it.
     fn close_image(&mut self, cx: &mut Context<Self>) {
-        if self.doc.is_none() {
-            return;
-        }
+        self.load_generation += 1;
+        self.document_generation += 1;
         self.doc = None;
         self.points.clear();
+        self.highlight = None;
         self.control = ControlPoints::default();
         self.entry_enabled = [false; 4];
         self.pending = None;
@@ -876,8 +879,6 @@ impl G3dataView {
         self.zoom = 1.0;
         self.fit_pending = false;
         self.fit_scheduled = false;
-        // A re-render still in flight will find no document and stop (see
-        // `adopt_detail`), so clearing the flag here is safe.
         self.detail_job = false;
         self.drag = None;
         self.error_message = None;
@@ -899,10 +900,7 @@ impl G3dataView {
 
         let options = self.load_options_snapshot();
         if self.doc.is_none() {
-            if let Err(message) = self.load_document(&path, &options, cx) {
-                self.error_message = Some(message.into());
-                cx.notify();
-            }
+            self.load_document(path, options, cx);
         } else {
             crate::open_window_for_path(cx, path, options);
         }
@@ -1049,6 +1047,7 @@ impl G3dataView {
             return;
         }
         self.detail_job = true;
+        let generation = self.document_generation;
 
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -1058,27 +1057,39 @@ impl G3dataView {
             // The caps make each pass smaller than the last one, so this
             // settles on its own; the bound is only a guard.
             for _ in 0..3 {
-                let Ok(Some((path, options))) = this.update(cx, |this, _| this.detail_request())
-                else {
+                let Ok(Some((path, options))) = this.update(cx, |this, _| {
+                    (this.document_generation == generation)
+                        .then(|| this.detail_request())
+                        .flatten()
+                }) else {
                     break;
                 };
                 let loaded = cx
                     .background_spawn(async move { image_doc::load(&path, &options) })
                     .await;
-                let Ok(()) = this.update(cx, |this, cx| {
+                let Ok(true) = this.update(cx, |this, cx| {
                     // The page rendered fine a moment ago; a failed re-render
                     // only means the extra detail is missing, not an error
                     // worth interrupting the user with.
+                    if this.document_generation != generation {
+                        return false;
+                    }
                     if let Ok(doc) = loaded {
                         this.adopt_detail(doc, cx);
+                        true
+                    } else {
+                        false
                     }
                 }) else {
-                    // The window is gone.
-                    return;
+                    break;
                 };
             }
 
-            let _ = this.update(cx, |this, _| this.detail_job = false);
+            let _ = this.update(cx, |this, _| {
+                if this.document_generation == generation {
+                    this.detail_job = false;
+                }
+            });
         })
         .detach();
     }
@@ -1130,20 +1141,12 @@ impl G3dataView {
             return;
         }
 
+        let ratio_y = doc.height as f64 / old.height.max(1) as f64;
         self.doc = Some(doc);
-        // The image grew, so everything measured in image pixels grows with it.
-        for point in self.control.image.iter_mut() {
-            point[0] = (point[0] as f32 * ratio).round() as i32;
-            point[1] = (point[1] as f32 * ratio).round() as i32;
-        }
-        for point in self.points.iter_mut() {
-            point.0 = (point.0 as f32 * ratio).round() as i32;
-            point.1 = (point.1 as f32 * ratio).round() as i32;
-        }
         if let Some((x, y)) = self.cursor {
             self.cursor = Some((
                 (x as f32 * ratio).round() as i32,
-                (y as f32 * ratio).round() as i32,
+                (f64::from(y) * ratio_y).round() as i32,
             ));
         }
         // Same pixels on screen: the zoom shrinks by exactly the ratio.
@@ -1234,12 +1237,13 @@ impl G3dataView {
     fn place_point_at(&mut self, x: i32, y: i32, window: &mut Window, cx: &mut Context<Self>) {
         match self.pending {
             Some(index) => {
-                self.control.image[index] = [x, y];
+                let (x, y) = self.measurement_position(x, y);
+                self.control.image[index] = Some([x, y]);
                 self.entry_enabled[index] = true;
                 self.pending = None;
                 self.edit_control_value(index, window, cx);
             }
-            None => self.points.push((x, y)),
+            None => self.points.push(self.measurement_position(x, y)),
         }
     }
 
@@ -1336,7 +1340,8 @@ impl G3dataView {
                     return;
                 };
                 if let Some(index) = (0..2).find(|index| !self.control.is_set(*index)) {
-                    self.control.image[index] = [x, y];
+                    let (x, y) = self.measurement_position(x, y);
+                    self.control.image[index] = Some([x, y]);
                     self.entry_enabled[index] = true;
                     self.edit_control_value(index, window, cx);
                 }
@@ -1346,7 +1351,8 @@ impl G3dataView {
                     return;
                 };
                 if let Some(index) = (2..4).find(|index| !self.control.is_set(*index)) {
-                    self.control.image[index] = [x, y];
+                    let (x, y) = self.measurement_position(x, y);
+                    self.control.image[index] = Some([x, y]);
                     self.entry_enabled[index] = true;
                     self.edit_control_value(index, window, cx);
                 }
@@ -1847,6 +1853,7 @@ impl G3dataView {
             }
             for index in axis..axis + 2 {
                 if self.control.values[index] <= 0.0 {
+                    self.control.filled[index] = false;
                     self.set_entry_text(index, "");
                 }
             }
@@ -2074,6 +2081,7 @@ impl G3dataView {
         let zoom = self.zoom.max(MIN_VIEW_ZOOM);
         let scroll = self.scroll;
         let control = self.control;
+        let (sx, sy) = self.raster_scale();
         let points = self.points.clone();
         let highlight = self.highlight;
         let cursor = self.cursor;
@@ -2122,12 +2130,12 @@ impl G3dataView {
                             );
 
                             for index in 0..4 {
-                                if control.is_set(index) {
+                                if let Some([x, y]) = control.image[index] {
                                     theme::paint_marker(
                                         window,
                                         origin,
-                                        control.image[index][0] as f32 * zoom,
-                                        control.image[index][1] as f32 * zoom,
+                                        (x * sx) as f32 * zoom,
+                                        (y * sy) as f32 * zoom,
                                         index / 2,
                                     );
                                 }
@@ -2138,16 +2146,16 @@ impl G3dataView {
                                 theme::paint_highlight(
                                     window,
                                     origin,
-                                    *x as f32 * zoom,
-                                    *y as f32 * zoom,
+                                    (*x * sx) as f32 * zoom,
+                                    (*y * sy) as f32 * zoom,
                                 );
                             }
                             for (x, y) in &points {
                                 theme::paint_marker(
                                     window,
                                     origin,
-                                    *x as f32 * zoom,
-                                    *y as f32 * zoom,
+                                    (*x * sx) as f32 * zoom,
+                                    (*y * sy) as f32 * zoom,
                                     2,
                                 );
                             }

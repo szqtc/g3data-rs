@@ -83,8 +83,8 @@ sudo apt install build-essential pkg-config clang libclang-dev \
   没有 Arial/Helvetica，原实现因此渲染出空图）。`vector.rs` 的 `bind_generic_families()` 现在把
   三个通用族绑定到实际装有的字体，并把 `Options::font_family` 设成选中的族。
 - 文件对话框优先走 `xdg-desktop-portal`。没有 `XDG_CURRENT_DESKTOP` 的 SSH/X 转发会话里
-  portal backend 常连不上显示，`file_dialog` 会直接用 `zenity` / `kdialog`（桌面会话里 portal
-  超过 `PORTAL_TIMEOUT` 也回退）；两者都缺时才弹错误。`G3DATA_FILE_DIALOG=portal|fallback`
+  portal backend 常连不上显示，`file_dialog` 会直接使用已安装的 `zenity` / `kdialog`。
+  桌面会话里，portal 明确报错时才自动回退。`G3DATA_FILE_DIALOG=portal|fallback`
   可强制选择。
 - 某些终端/SSH 会话导出空的 `DBUS_SESSION_BUS_ADDRESS`；zbus 会把它解析成非法地址并报
   `address error: invalid address`。启动时 `repair_dbus_session_address()` 会清掉空值，让 zbus
@@ -283,9 +283,9 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | SVG `<text>` 使用系统字体 | 单测 `svg_text_is_drawn_with_system_fonts`；打开带刻度文字的 SVG，字形不能为空。该单测在只有 DejaVu/Liberation 的 WSL 上是硬门槛：`bind_generic_families()` 一旦失效就会失败 |
 | 图片通道为 BGRA | 单测检查红像素以 `00 00 ff` 到达渲染器；实机 PDF/SVG 的红绿蓝不能互换 |
 | 文件对话框失败不再静默 | 无 portal 的环境点 Open / Save As（含 Values 窗），必须弹错误；用户取消时静默。代码在 `window_view.rs` `do_open` / `do_save_as` 与 `values_view.rs` `do_save_as` |
-| 原生对话框不设超时 | macOS/Windows 打开 Open/Save 后**停留 10 s 再选文件**，必须正常返回，不能弹 “native file dialog did not respond”；只有 Linux 走 `file_dialog::portal_timeout()`（5 s → zenity/kdialog）。三个调用点见上一行 |
+| 原生对话框不设超时 | 各平台打开 Open/Save 后**停留 10 s 再选文件**，必须正常返回。Linux 上也应只显示一个对话框 |
 | 空 `DBUS_SESSION_BUS_ADDRESS` | 单测 `a_blank_dbus_session_address_is_treated_as_unset`；在 `DBUS_SESSION_BUS_ADDRESS=` 的终端里启动，Open 应正常打开对话框而不是地址错误 |
-| 无桌面会话的 Open / Save | `XDG_CURRENT_DESKTOP` 未设置时按 `Ctrl+O` 直接弹 zenity/kdialog；本机已在 Xephyr 下用 zenity 选中文件并成功载入。强制 `G3DATA_FILE_DIALOG=portal` + 坏 portal 时也能在 5 s 后回退 zenity（已复测） |
+| 无桌面会话的 Open / Save | `XDG_CURRENT_DESKTOP` 未设置时按 `Ctrl+O` 直接弹 zenity/kdialog；本机已在 Xephyr 下用 zenity 选中文件并成功载入。portal 卡住时用 `G3DATA_FILE_DIALOG=fallback` 强制走辅助对话框 |
 | X11 剪贴板图片 | 用自建 `image/png` selection owner 放一张图，`Ctrl+Shift+V` 应载入 `Pasted image`；本机已验证 |
 | 极简字体 UI | 用 fontconfig 只暴露缺少 `₁`/`▸` 的字体族，窗口文案仍应完整显示（`X1` / `log10` / `>`）；本机已用 Liberation 字形伪造 `DejaVu Sans` 验证 |
 | 加速键按平台绑定 | Linux/Windows File 菜单显示 `Ctrl+O` / `Ctrl+Shift+V` / `Ctrl+Shift+S`；macOS 显示 `⌘`；不应出现 `Win+…`。Linux 快照已直接从图上读出 `Ctrl+…`（`graph-empty.png` 的提示行） |
@@ -328,7 +328,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | 当前 64 项 + 快照 | ✅ | `cargo test -r --lib` 64/64；快照 44 张、全部场景全过：`zoom: the - and + buttons are both 26x23`、`nudge: the arrow keys drew the crosshair…`、`values: the columns follow the window width (210px -> 430px)`、五种格式与 resize 断言；`X1` / `log10` / `>`、Values 控件排版正常。**新增用例**：`a_windows_system_utility_is_not_taken_for_a_converter`、`a_rejected_pdf_explains_the_built_in_renderer_first`、`a_document_no_converter_ran_on_still_asks_for_one`、`a_failed_external_converter_keeps_the_damaged_file_wording`、`the_in_process_renderers_write_no_temporary_file`、`arrow_nudges_move_one_image_pixel_and_stop_at_the_edges`、`arrow_nudge_steps_are_visible_at_every_zoom`、`a_click_follows_the_nudged_crosshair`、`columns_split_…`、`columns_stop_shrinking_…`、`both_columns_are_resized_together` |
 | 内置渲染不再写临时文件（P2-12） | ✅ | 2026-12-06 复验：用 release 二进制分别打开 PDF/SVG/EPS，运行期间 `$TMPDIR` 没有新增 `g3data-rs-*`，退出后也无 `.png` 残留（外链 EPS 的临时文件读回后被删掉）。注：`$TMPDIR` 里有一个 2026-11-28 的旧目录 `g3data-rs-svgtext-<pid>`，是多轮前测试进程留下的残留，不在本轮产物里 |
 | EPS / PS | ✅ | 本机 `gs` 可用：快照的 `formats: eps loaded` 通过，bundle 用 `open -n … example_figure.eps` 启动正常、无错误框；「写出文件 → 读回内存 → 删除」的新路径没有留下临时文件 |
-| 原生 Open / Save As | ✅ 历史 | 实机确认正常（2026-11-30）。注意 `PORTAL_TIMEOUT`（5 s）**不能**套在 macOS/Windows 的面板上，现在 `file_dialog::portal_timeout()` 只在 Linux 返回 `Some(5 s)` |
+| 原生 Open / Save As | ✅ 历史 | 实机确认正常（2026-11-30）。原生面板会等待用户完成选择 |
 | Open 首次冷启动 | ✅ 已测量，非本项目代码 | 新进程第一次构造 `NSOpenPanel` 519–569 ms（第二次 130 ms），面板可见再 +60–190 ms；`NSSavePanel` 冷启动 690 ms；要消除只能在启动后预热面板（需 macOS 专属 `unsafe` FFI），当前不做 |
 | 文件对话框没有类型过滤（P2-13） | 🟡 代码核对 | `model::encode_export` 对无后缀路径走纯文本分支（`unwrap_or_default()` → `_`），单测已覆盖 `.txt`/`.CSV`/`.npy`；真正的保存框交互（含 Sequoia 双后缀 workaround）未实机点。保存时输入不带后缀的文件名（例如 `data`）→ 应以纯文本格式落盘，不能报错、也不能写出 `data.` 之类怪名字；打开对话框能看到非图片文件属正常（上游无过滤）。还要留意 Sequoia 双后缀 bug：`a.sql` 可能变成 `a.sql.s`，`gpui-pre-macos` 里已有 workaround，升级系统后复验 |
 | 未签名 `.app` 的 Gatekeeper（P2-9） | ⏳ | 把 bundle 用浏览器/网盘/邮件传到另一台机器（带 `com.apple.quarantine`）双击，应被拦；`xattr -d -r com.apple.quarantine <app>` 后能开。本机 `cargo` 产物 + `open -n` 不拦属正常 |
@@ -347,7 +347,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | 矢量错误文案 | 🟡 单测通过 | 单测 `a_rejected_pdf_explains_the_built_in_renderer_first` 通过；实际打开坏 PDF 的对话框未点 |
 | `/tmp` 只读时也能开 PDF/SVG（P2-12） | ✅ | 用 `TMPDIR=/proc`、无 `gs` 的 PATH 跑 0.3.0 快照：PDF/SVG 正常载入（42 张，EPS 按设计跳过）；内置渲染不写临时文件 |
 | `convert` 名冲突（P2-10） | ✅ 不适用 | Linux 上 `convert` 通常就是 ImageMagick；该修复只排除 `%SystemRoot%` 下的同名程序，Linux 不受影响。但要确认装了 ImageMagick 时 EPS 仍走 `convert` 成功（不是被误跳过） |
-| zenity/kdialog 回退 + 后缀（P2-13） | 🟡 | 回退已复测：`XDG_CURRENT_DESKTOP` 未设置时 `Ctrl+O` 直接弹 zenity；强制 `G3DATA_FILE_DIALOG=portal` + 坏 portal 也能 5 s 后回退。**保存不带后缀**的交互仍未点 |
+| zenity/kdialog 回退 + 后缀（P2-13） | 🟡 | 回退已复测：`XDG_CURRENT_DESKTOP` 未设置时 `Ctrl+O` 直接弹 zenity；桌面会话下还需复测 portal 报错时的回退。**保存不带后缀**的交互仍未点 |
 | 可选引擎 `gpui-fast` | ✅ 有偶发退出崩溃 | 2026-12-06：64/64 + 44 张全过，About 两帧各差 1 像素、其余 42 张逐字节相同。首次冷跑在全部断言通过后退出时 SIGSEGV 一次，之后 6 次直接复跑均 exit 0；未定位到应用代码路径，CI 不覆盖 |
 | 文件对话框 / 截图 / F11 / 拖放 | ⏳ | 真实 WM 下各测一次；Wayland 相关项见下表 |
 
@@ -356,7 +356,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | 检查点 | 状态 | 怎么查 |
 | --- | --- | --- |
 | 剪贴板图片（P1-7） | ⏳ | `wl-copy < tests/example_figure.png` 后 `Ctrl+Shift+V`；X11 已通过，Wayland flavor 未测 |
-| 原生 portal Open / Save | ⏳ | 在 GNOME/KDE 的 Wayland 会话点 Open/Save；`XDG_CURRENT_DESKTOP` 有值时程序优先 portal，取消不应弹错；portal 卡住时应在 5 s 后回退 zenity/kdialog，而不是一直没反应 |
+| 原生 portal Open / Save | ⏳ | 在 GNOME/KDE 的 Wayland 会话点 Open/Save；`XDG_CURRENT_DESKTOP` 有值时程序优先 portal，取消不应弹错；停留 10 s 后仍应只有原生对话框；portal 明确报错时应回退至已安装的辅助对话框 |
 | 截图（P1-2/P1-3） | ⏳ | `grim`+`slurp` / `flameshot` / `spectacle` 各试一款；框选、取消、截图后窗口回前台 |
 | F11 / Ctrl+滚轮 / 拖放（P2-6） | ⏳ | 全屏受 compositor 控制；滚轮应触发 XInput2 scroll；拖放走 Wayland DnD |
 | 分数缩放（P2-5） | ⏳ | 125%/150% 下检查图像、标记、准星和矢量重渲染 |
@@ -386,7 +386,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | clippy | ✅ | 零警告。修掉 `clipboard_image.rs` 的 `clippy::manual_find`（只在 Windows 编译，Linux 看不到） |
 | 离屏快照 | 🟡 | 已加 Windows dev-dependency 与 `headless_renderer()`，**42 张** PNG、全部断言通过（`nudge: …`、`zoom: the - and + buttons are both 26x23`、`values: the columns follow the window width (210px -> 430px)`、五种格式、菜单/Values/resize）；**PNG 无文字**（P2-7），EPS 因无 Ghostscript 跳过（Linux 是 44 张） |
 | 菜单加速键 | ✅ | 真实窗口 File 菜单为 `File / View / Help`，无 `Win+…`；Linux 快照里 `Ctrl+O`、`Ctrl+Shift+V`、`Ctrl+Shift+C` 显示正常 |
-| 原生文件对话框 / 默认目录 | ⏳ | 未点开面板（自动化会阻塞在模态框上）；`portal_timeout()` 在 Windows 返回 `None`，代码路径已由单测覆盖。**已知无类型过滤**（P2-13）：打开框能看到任意文件，保存框是 `All files (*.*)` 且不补后缀 |
+| 原生文件对话框 / 默认目录 | ⏳ | 未点开面板（自动化会阻塞在模态框上）。**已知无类型过滤**（P2-13）：打开框能看到任意文件，保存框是 `All files (*.*)` 且不补后缀 |
 | 保存不带后缀（P2-13 的应用层兜底） | ⏳ | 在保存框里输入 `data`（不写 `.csv`）→ 应写出纯文本格式；输入 `data.csv` → CSV 头；`data.npy` → NumPy。这是唯一能拦住“对话框不补后缀”的地方 |
 | 未签名产物的 SmartScreen（P2-9） | ⏳ | 把 `dist\…\g3data-rs.exe` 通过浏览器/网盘/IM 传到另一处（带 MOTW）再双击 → 应弹「无法识别的应用」；`Unblock-File .\g3data-rs.exe` 后正常。本机 `cargo` 产物双击不弹属正常 |
 | `%TEMP%` 不可写（P2-12） | ✅ | `TEMP=C:\Windows\System32` / 不存在的目录下打开 PDF、SVG、PNG 全部成功（2026-12-01 实测） |
@@ -403,9 +403,8 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 - `src/file_dialog.rs` 的 zenity/kdialog 逻辑只在 Linux 生效；macOS/Windows 使用桩，回归时
   不应出现“文件对话框未响应”的兜底错误。
 - 新脚本名是 `scripts/make-macOS-app.sh`；旧文档/脚本里的 `make-app.sh` 已全部替换。
-- **原生文件对话框不能套 5 s 超时**：`PORTAL_TIMEOUT` 只对 Linux 的 XDG portal 有意义。macOS/
-  Windows 的面板在用户作答前一直挂着，超时会把正常操作误判成“对话框没响应”。统一走
-  `file_dialog::portal_timeout()`（Linux 返回 `Some(5 s)`，其它平台 `None`）。
+- 原生文件对话框会一直等到用户作答。GPUI Kit 的选择结果无法区分 portal 卡住和用户仍在操作。
+  Linux 上可用 `G3DATA_FILE_DIALOG=fallback` 绕过卡住的 portal。
 - **headless 里改窗口大小要补 `window.bounds_changed(cx)`**：`window.resize()` 只改平台窗口，
   `viewport_size` 不会刷新，布局也就不重排——断言会“通过”，但读到的还是旧布局。`resize_stability`
   与 `values_window` 的两次改宽都成对调用；漏掉它，Values 列宽这类“跟随窗口”的断言会永远看到
@@ -458,8 +457,8 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | `src/image_doc.rs` | 文件/内存解码；矢量页从 PNG **字节**解码（`Cursor`），缩放、透明底铺白、BGRA 转换 |
 | `src/clipboard_image.rs` | Windows `CF_DIB` / `CF_BITMAP` / `CF_DIBV5` → PNG |
 | `src/screenshot.rs` | `is_supported()`、macOS `screencapture`、Linux 工具探测与结果分类 |
-| `src/file_dialog.rs` | Linux 文件对话框：portal 超时 / 无桌面会话时回退 `zenity` / `kdialog`；**唯一能加 `--file-filter` 的地方**（P2-13） |
-| `src/window_view.rs` | 主界面、菜单、图像拾取、缩放、截图/粘贴、文件与保存对话框（超时 + 回退；无类型过滤，P2-13） |
+| `src/file_dialog.rs` | Linux 文件对话框：portal 报错 / 无桌面会话时回退 `zenity` / `kdialog`；**唯一能加 `--file-filter` 的地方**（P2-13） |
+| `src/window_view.rs` | 主界面、菜单、图像拾取、缩放、截图/粘贴、文件与保存对话框（Linux 回退；无类型过滤，P2-13） |
 | `src/values_view.rs` | Values 表格窗口、排序/格式、表格保存错误提示（同样走无过滤的保存框） |
 | `src/model.rs` | 标定/读数、`encode_export()` 按扩展名选 `.csv` / `.npy` / 纯文本——P2-13 的应用层兜底 |
 | `src/theme.rs` | GTK2 灰调配色、组件 token、字号/布局常量 |

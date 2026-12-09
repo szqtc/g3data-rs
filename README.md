@@ -8,7 +8,7 @@
 
 `g3data-rs` is a cross-platform tool for pulling numbers out of graphs (line charts, scatter
 plots, …): open an image, calibrate the X/Y axes with four control points, then click the data
-points one by one — the program converts every click into a value with bilinear interpolation and
+points one by one — the program converts every click into a value with an affine transform and
 exports the result.
 
 Besides bitmaps such as PNG/JPEG it can also open vector documents — **PDF, PostScript/EPS and
@@ -122,8 +122,8 @@ so Windows has 65 and the other platforms 64. Do not hard-code a single total in
 **Linux / WSL**
 
 - File dialogs go through the XDG portal first. Sessions without `XDG_CURRENT_DESKTOP` (SSH, X
-  forwarding, plain X11) fall back to `zenity` / `kdialog` immediately, and a portal that does not
-  answer within five seconds falls back as well. Force either path with
+  forwarding, plain X11) use an installed `zenity` / `kdialog` directly. In a desktop session,
+  the app falls back if the portal reports an error. Force either path with
   `G3DATA_FILE_DIALOG=portal|fallback`.
 - Under WSLg the program switches itself to X11 at startup; override with
   `G3DATA_DISPLAY=x11|wayland`.
@@ -218,9 +218,9 @@ or geometric symbols, but if a container only has a font that is missing from GP
 Open/Save go through the XDG Desktop Portal first (`xdg-desktop-portal` plus the desktop
 environment's backend, installed by default on mainstream desktops). In sessions without
 `XDG_CURRENT_DESKTOP` — SSH, X forwarding, plain X11 — the portal backend often cannot reach the
-display, so the program opens `zenity` (or `kdialog`) directly; inside a desktop session a portal
-that does not answer within five seconds is also abandoned. Only when neither helper exists does it
-show an error, so "I clicked Open and nothing happened" cannot occur.
+display, so the program uses an installed `zenity` (or `kdialog`) directly. In a desktop session,
+the app waits for the user to finish selecting a file. If the portal reports an error, the app
+tries an installed helper. If the portal hangs, start the app with the helper override below.
 
 `G3DATA_FILE_DIALOG=portal` forces the native portal, `G3DATA_FILE_DIALOG=fallback` forces
 zenity/kdialog.
@@ -600,12 +600,10 @@ A few usage details:
 - **Transparent backgrounds are composited onto white**: PNG/GIF files with alpha are blended with
   white before display, otherwise the grey viewport would show through and thin curves would be
   almost invisible. The compositing happens before scaling and introduces no dark fringes.
-- **Saving and the table are blocked until the axes are calibrated**: `Save As…` and `View` first
-  check that all four reference points (X1 / X2 / Y1 / Y2) are on the image and that all four value
-  fields are filled; if anything is missing they report "Axes are not calibrated…" and neither the
-  save dialog nor the table window opens, so a file full of `nan` cannot be produced. That check
-  runs before the "no points yet" check, so calibrating first and digitizing second is the natural
-  order.
+- **Saving and the table require valid calibration**. Place all four reference points and supply
+  two distinct finite values for each axis. Logarithmic axes require positive values. The two
+  points on each axis must be distinct, and the axes must be sufficiently far from parallel.
+  Save As and View report invalid calibration before checking whether you have picked data points.
 - **View opens a separate values-table window**: the table is `gpui-component`'s `DataTable`, with
   `x` / `y` columns and one row per data point. The two columns split the width the table is laid
   out at, so widening the window widens the readout instead of leaving empty space on the right;
@@ -660,6 +658,15 @@ A few usage details:
 This section records *why* things are done this way and the implementation trade-offs; for whether
 a feature exists, see the comparison table above. To keep the look and feel without GTK, the
 following are equivalent reimplementations or added conveniences:
+
+- **Four-point calibration uses an affine transform.** The line through X1 and X2 defines the
+  X axis, and the line through Y1 and Y2 defines the Y axis. The axes may be rotated or oblique.
+  To read X, project the picked point onto the X axis along a line parallel to the Y axis, then
+  interpolate between the X reference values. Apply the same rule with the axes exchanged to
+  read Y. The C version already handled many oblique axes, but its formula divided by the
+  horizontal component of the X axis and the vertical component of the Y axis. Either component
+  could be zero on a valid chart, for example after a 90° rotation. The Rust version solves both
+  directions using their determinant and rejects parallel or nearly parallel axes.
 
 - Widgets come from `gpui-component`: the menu bar is three `Button`s with dropdown menus (menu
   item actions, shortcut hints, disabled and checked states are generated by the component), axis
@@ -742,11 +749,9 @@ cargo test -r --lib            # 64 unit tests (65 on Windows)
 cargo clippy -r --all-targets  # no warnings (re-run after a toolchain upgrade, the lints change)
 ```
 
-The numeric logic in `src/model.rs` (the `CalcPointValue` bilinear interpolation, logarithmic axes,
-`%g`/`%.5f` formatting, the readout's scientific notation, the table's two display formats, the
-tab-separated text used for copying, `sscanf("%lf")` prefix parsing, sorting — including table rows
-sorted by "value + source index" — and choosing the export format by extension) is unit tested to
-stay numerically identical to the C version. `src/vector.rs` tests vector-format detection, argument
+Unit tests in `src/model.rs` cover affine calibration (including axes rotated by 90° and
+parallel axes), logarithmic axes, complete finite axis-value parsing, number formatting, sorting,
+and export formats. `src/vector.rs` tests vector-format detection, argument
 substitution, converter probing, the Windows Ghostscript executable names, that a same-named disk
 utility in the Windows system directory is never taken for ImageMagick, that the first sentence of
 an error message is the built-in renderer's reason, **in-process rendering** (using the repository's

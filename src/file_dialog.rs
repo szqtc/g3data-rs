@@ -4,17 +4,9 @@
 //! When the portal service or its backend is unavailable, the request can hang
 //! without ever returning: a remote/X-forwarded session often starts
 //! `xdg-desktop-portal-gtk` without a usable `DISPLAY`, so the backend exits
-//! and the portal keeps waiting. The UI then looks dead after File ▸ Open.
-//!
-//! Sessions without a desktop marker (`XDG_CURRENT_DESKTOP`) use the helper
-//! dialog up front; on desktop sessions the portal is tried first and
-//! [`PORTAL_TIMEOUT`] covers a request that never answers. The helpers are
-//! ordinary subprocesses and inherit the window's environment, so they work in
-//! the same sessions where the portal backend cannot start.
-
-/// How long to wait for the XDG portal before using a subprocess dialog.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub const PORTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+//! and the portal can keep waiting. Sessions without a desktop marker use
+//! installed helpers up front. In desktop sessions the portal may wait for
+//! the user's selection, and helpers can take over if it reports an error.
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -193,25 +185,19 @@ pub fn prefer_fallback() -> bool {
 
     let desktop_session =
         std::env::var_os("XDG_CURRENT_DESKTOP").is_some_and(|desktop| !desktop.is_empty());
-    !desktop_session && (linux::tool_available("zenity") || linux::tool_available("kdialog"))
+    !desktop_session && can_fall_back()
 }
 
-/// How long the platform dialog may take before the helper subprocess takes
-/// over.
-///
-/// Only the Linux portal can leave a request unanswered forever. The native
-/// macOS and Windows panels resolve when the user answers them, however long
-/// that takes, so timing them out would show "the native file dialog did not
-/// respond" while the panel is still open.
-pub fn portal_timeout() -> Option<std::time::Duration> {
-    #[cfg(target_os = "linux")]
-    {
-        Some(PORTAL_TIMEOUT)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        None
-    }
+/// Whether an explicit failure from the native dialog may use a helper.
+#[cfg(target_os = "linux")]
+pub fn can_fall_back() -> bool {
+    std::env::var("G3DATA_FILE_DIALOG").as_deref() != Ok("portal")
+        && (linux::tool_available("zenity") || linux::tool_available("kdialog"))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn can_fall_back() -> bool {
+    false
 }
 
 /// Open one or more files. `Ok(None)` means the user cancelled.

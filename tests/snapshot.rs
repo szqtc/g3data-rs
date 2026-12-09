@@ -707,23 +707,26 @@ fn open_graph_window_with(
     width: f32,
     height: f32,
 ) -> AnyWindowHandle {
-    cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(width), px(height)),
-                ))),
-                focus: false,
-                show: false,
-                ..Default::default()
-            },
-            cx,
-            move |window, cx| cx.new(|cx| G3dataView::new(window, cx, options, initial)),
-        )
-    })
-    .expect("the headless platform must open a window")
-    .0
+    let handle = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(width), px(height)),
+                    ))),
+                    focus: false,
+                    show: false,
+                    ..Default::default()
+                },
+                cx,
+                move |window, cx| cx.new(|cx| G3dataView::new(window, cx, options, initial)),
+            )
+        })
+        .expect("the headless platform must open a window")
+        .0;
+    cx.run_until_parked();
+    handle
 }
 
 fn render(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, dir: &Path, name: &str) {
