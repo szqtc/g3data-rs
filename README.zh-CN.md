@@ -65,20 +65,20 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 ## 平台支持状态
 
 四个环境实测过：macOS Apple Silicon、Linux X11、WSL2（Ubuntu 24.04）、
-Windows 11。下表记录各平台的发布验证：2026-12-06 那轮跑在 macOS 与 Linux X11 上，
+Windows 11。下表记录各平台的发布验证：2026-12-09 那轮跑在 macOS 与 Linux X11 上，
 2026-12-05 那轮跑在 WSL 与 Windows 上。Wayland 只做了代码路径与构建层面的准备，没有真实桌面
 会话可测。
 
-2026-12-09 在 macOS 上通过了 65 项单元测试，标定与加载改动后的离屏测试生成了 44 张快照。
-近期改动的桌面复测项见 [PORTING.md](PORTING.md#42-容易回退的跨平台修复)。
+2026-12-09 在 macOS 与 Linux X11 上都通过了 65 项单元测试，离屏测试各生成 44 张快照、全部断言
+通过。近期改动的桌面复测项见 [PORTING.md](PORTING.md#42-容易回退的跨平台修复)。
 
 | 平台 | 构建 | 自动化测试 | 界面 / 运行 | 打包 |
 | --- | --- | --- | --- | --- |
-| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **64/64** + 离屏快照 44 张（2026-12-06 复跑） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
-| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ **64/64** + 离屏快照 44 张（2026-12-06 复跑） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
+| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
+| Linux X11（Rust 1.100） | ✅ 零警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09 复跑；Ubuntu 20.04、Ghostscript 9.50） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
-| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **64/64** + 快照 44 张（2026-12-05 复跑，含 EPS） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
-| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **65/65** + 离屏快照 42 张（2026-12-05 复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
+| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **64/64** + 快照 44 张（2026-12-05 复跑，含 EPS；未随 65 项套件复跑） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
+| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **65/65** + 离屏快照 42 张（2026-12-05 复跑；未随 66 项套件复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
 
 测试数为什么不一样：`the_windows_disk_utility_is_not_used_as_imagemagick` 只在 Windows 上编译
 （它检查 `%SystemRoot%\System32\convert.exe` 不会被当成 ImageMagick），所以新代码下 Windows
@@ -635,8 +635,11 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 
 ```sh
 cargo test -r --lib            # 65 项单元测试（Windows 66 项）
-cargo clippy -r --all-targets  # 零警告（换 Rust 版本后要重跑，lint 会变）
+cargo clippy -r --all-targets  # 目标零警告（2026-12-09 有 1 条待修，见下）
 ```
+
+2026-12-09 的 Linux 复跑在 `src/window_view.rs` 报了 1 个 `needless_range_loop`（四个标记角点的
+循环），其余零警告，`cargo build -r` 本身没有警告。换 Rust 版本后要重跑 clippy，lint 会变。
 
 `src/model.rs` 的单元测试覆盖仿射标定（包括旋转 90° 与平行轴）、对数轴、完整有限数值
 解析、读数格式化、排序和导出格式。`src/vector.rs`
@@ -681,10 +684,11 @@ cargo run --release --features gpui-fast      # 直接用
 ```
 
 引擎只是 feature flag，同一套命令跑同一份代码：`cargo test -r --features gpui-fast --lib` 与
-`G3DATA_SNAPSHOT_DIR=… cargo test -r --features gpui-fast --test snapshot`。2026-12-06 的结果：
-macOS 64/64，44 张快照与默认引擎逐字节相同；Linux X11 64/64 + 44 张，其中 About 两帧各差
-1 个像素（抗锯齿）、其余 42 张相同，另外首次冷跑在全部断言通过后退出时 SIGSEGV 一次，之后
-6 次复跑均正常。CI 不覆盖这套引擎，Windows / WSL 也未测。
+`G3DATA_SNAPSHOT_DIR=… cargo test -r --features gpui-fast --test snapshot`。最近的结果：
+macOS 64/64（2026-12-06），44 张快照与默认引擎逐字节相同；Linux X11 2026-12-09 为
+65/65 + 44 张，其中 About 两帧各差 1 个像素（单通道差 1）、其余 42 张逐字节相同。
+2026-12-06 有一次冷跑在全部断言通过后退出时 SIGSEGV，之后 6 次及 2026-12-09 的复跑均正常。
+CI 不覆盖这套引擎，Windows / WSL 也未测。
 
 测试用的示例图 `tests/example_figure.{png,jpg,pdf,svg,eps}` 由 `tests/make_example_figure.py`
 （matplotlib）生成，脚本会把文件写到当前目录，所以要在 `tests/` 里运行：
