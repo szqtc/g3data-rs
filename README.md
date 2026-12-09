@@ -214,6 +214,11 @@ sudo dnf install gcc-c++ pkgconf clang clang-devel openssl-devel libzstd-devel \
     glib2-devel vulkan-loader mesa-vulkan-drivers
 ```
 
+A binary links against the glibc of the machine that built it, so **a build is only as portable as
+its build host**. The CI artifacts are built inside an Ubuntu 20.04 container, which keeps the
+requirement at **glibc ≥ 2.31** (Ubuntu 20.04 and newer); building on a newer distribution raises it
+to that distribution's glibc (22.04 → 2.35, 24.04 → 2.39).
+
 GPUI's text stack needs at least one common sans-serif font (DejaVu Sans / Noto Sans / Ubuntu /
 Segoe UI …). All visible strings are ASCII (`X1`, `log10`, `>`) and no longer depend on subscripts
 or geometric symbols, but if a container only has a font that is missing from GPUI's fallback list
@@ -849,9 +854,10 @@ Each job then packages its own platform with the script described above and uplo
 | `macos-<arch>` | `g3data-rs-<version>-macos-<arch>.app.zip` (double-clickable bundle; `<arch>` is `aarch64` or `x86_64` depending on the runner) |
 
 Pushing a `v*` tag runs the same matrix and attaches every package to a GitHub release. The Linux
-job downloads `appimagetool` before packaging (it is itself an AppImage, so the step runs it with
-`APPIMAGE_EXTRACT_AND_RUN=1` and no FUSE is needed), then checks that the AppImage is executable and
-that the tarball's `AppRun` and binary kept their executable bits. The macOS bundles are built on
+job builds inside an Ubuntu 20.04 container (`buildpack-deps:focal`, glibc 2.31) so the artefacts run
+on 20.04 and newer; it then downloads `appimagetool` (itself an AppImage, so the step runs it with
+`APPIMAGE_EXTRACT_AND_RUN=1` and no FUSE is needed) and finally checks that both the AppImage and the
+binary are executable, and which glibc version the binary demands. The macOS bundles are built on
 GitHub's macOS runners (no local Mac needed) and are unsigned, so a downloaded copy is subject to
 Gatekeeper (see "Platform differences").
 

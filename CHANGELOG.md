@@ -40,6 +40,9 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 ### Added
 
+- The Linux job now builds inside an Ubuntu 20.04 container (glibc 2.31) instead of on the
+  `ubuntu-22.04` runner, so the binary and the AppImage run on Ubuntu 20.04 and newer instead of
+  demanding `GLIBC_2.35`. A new check step prints the highest glibc symbol version the binary needs.
 - The Linux deliverables are two tarballs with one runnable artefact each:
   `g3data-rs-<version>-linux-x86_64.tar.gz` (the plain `target/release/g3data-rs` binary) and
   `g3data-rs-<version>-linux-x86_64.AppImage.tar.gz` (the AppImage). The CI workflow installs

@@ -75,6 +75,10 @@ sudo apt install build-essential pkg-config clang libclang-dev \
     libglib2.0-dev libvulkan1 mesa-vulkan-drivers
 ```
 
+- **glibc 基线 = 构建机的 glibc**：二进制链接的是编译时的 libc，所以在 22.04（2.35）/24.04（2.39）
+  上编出来的产物在 Ubuntu 20.04（2.31）上会因 `GLIBC_2.35 not found` 直接起不来。CI 的 Linux
+  job 因此跑在 `buildpack-deps:focal`（Ubuntu 20.04，glibc 2.31）容器里，产物最低要求 2.31；
+  本地/其它 CI 想在更老的系统上跑，就要在相应的容器或旧发行版里编，交叉编译解决不了这个。
 - 矢量只需要 `ghostscript`（仅 EPS/PS）；PDF/SVG 不再依赖 poppler / librsvg / ImageMagick。
   最小化安装（WSL 默认镜像 + `ghostscript`）就能跑完五种格式，本轮已实测。
 - **PDF/SVG 不写临时文件**（P2-12）：内置渲染输出到内存，所以在 `/tmp` 只读的容器里也能用。
@@ -440,7 +444,9 @@ Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast` 两种引擎：均 65/65
 - macOS：`scripts/make-macOS-app.sh`；可选 `--features gpui-fast` 生成独立 bundle，两者可共存。
   未签名/未公证的 bundle 对外分发会被 Gatekeeper 拦（P2-9），要么让用户右键→打开/去掉
   quarantine，要么 Developer ID 签名 + `notarytool` 公证。
-- Linux：`./scripts/make-linux-app.sh` 产出**两个压缩包**，每个里面只有一个可执行物：
+- Linux：CI 在 `buildpack-deps:focal`（Ubuntu 20.04 / glibc 2.31）容器里构建，所以产物能在 20.04
+  及更新版本上跑；本地直接编则受本机 glibc 限制（见 §2.3）。
+  `./scripts/make-linux-app.sh` 产出**两个压缩包**，每个里面只有一个可执行物：
   - `dist/g3data-rs-<ver>-linux-<arch>.tar.gz` —— cargo 原始产物 `target/release/g3data-rs`
     （单个文件，`-rwxr-xr-x`，解包即可运行）。
   - `dist/g3data-rs-<ver>-linux-<arch>.AppImage.tar.gz` —— AppImage（有 `appimagetool` 时）。

@@ -1,31 +1,30 @@
-# Build, test and package g3data-rs on all three platforms.
+# Build g3data-rs on all three platforms.
 #
 #   push / pull request -> build + unit tests + clippy + platform packages
 #   tag v*               -> the same, then a GitHub release with those packages
 #
 # What is produced (the thing a user can actually run):
 #
-#   linux-x86_64    dist/g3data-rs-<ver>-linux-x86_64.tar.gz   (AppDir: AppRun, .desktop, icons)
-#   windows-x86_64  dist/g3data-rs-<ver>-windows-x86_64.zip    (portable folder with the .exe)
-#   macos-<arch>    dist/g3data-rs-<ver>-macos-<arch>.app.zip  (double-clickable bundle)
+#   linux-x86_64    …-linux-x86_64.tar.gz            the plain binary
+#                   …-linux-x86_64.AppImage.tar.gz   the AppImage, tarballed
+#   windows-x86_64  …-windows-x86_64.zip             portable folder with the .exe
+#   macos-<arch>    …-macos-<arch>.app.zip           double-clickable bundle
 #
-# Runner images: the macOS label is `macos-latest` on purpose. Pinning a numbered
-# image (`macos-14`, `macos-13`, …) breaks as soon as GitHub retires it, with
-# "The configuration 'macos-14-arm64-us-default' is not supported" — the image no
-# longer exists for the account. If you need a specific one, replace the label
-# with a currently supported image (e.g. `macos-15`, or `macos-15-intel` for an
-# x86_64 build) and expect to update it again after the next retirement. The
-# architecture is read at run time with `uname -m`, so the package is named after
-# whatever the image actually is.
+# The Linux job builds inside an Ubuntu 20.04 container (glibc 2.31). A binary
+# links against the glibc of the system that built it, so building on
+# ubuntu-latest (2.35/2.39) produced artefacts that refused to start on Ubuntu
+# 20.04 with "GLIBC_2.35 not found". The focal image keeps the requirement at
+# 2.31, which 20.04 and every later release satisfy. `buildpack-deps:focal` is
+# used instead of the bare `ubuntu:20.04` because a container job needs git
+# inside the image for actions/checkout.
 #
-# The offscreen snapshot tests (`tests/snapshot.rs`) are *not* run here: they need
-# a real GPU or a working software adapter, which the hosted runners do not
-# provide reliably, and on Windows their frames carry no text anyway
-# (PORTING.md P2-7). They stay a local check — `G3DATA_SNAPSHOT_DIR=… cargo test
-# --test snapshot`, see README "Testing".
+# The macOS label is `macos-latest` on purpose: pinning a numbered image breaks
+# as soon as GitHub retires it ("The configuration 'macos-14-arm64-us-default'
+# is not supported"). The architecture is read at run time with `uname -m`, so
+# the package is named after whatever image the account gets.
 #
-# `cargo fmt --check` is deliberately not a gate: five files carry historical
-# formatting drift (PORTING.md §4.1).
+# The offscreen snapshot tests are *not* run here (PORTING.md P2-7).
+# `cargo fmt --check` is not a gate either (PORTING.md §4.1).
 
 name: build
 
@@ -48,17 +47,117 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
-  build:
+  linux:
+    name: linux-x86_64
+    runs-on: ubuntu-latest
+    container:
+      image: buildpack-deps:focal
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-x86_64
+
+      # gpui's build needs pkg-config and clang. No display, X server or Vulkan
+      # driver is required: the snapshots that would need them do not run here.
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config clang libclang-dev \
+            libssl-dev libzstd-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-xcb-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev \
+            libglib2.0-dev
+
+      - name: Read version
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "g3data-rs $version on $(uname -s) $(uname -m), glibc $(ldd --version | head -1 | awk '{print $NF}')"
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Unit tests
+        run: cargo test --release --lib --locked
+
+      - name: Clippy
+        run: cargo clippy --release --all-targets --locked -- -D warnings
+
+      # appimagetool turns the AppDir into a single-file AppImage. It ships as an
+      # AppImage itself, so it is downloaded, made executable and put on PATH;
+      # the packaging script picks it up with `command -v appimagetool`. The
+      # continuous build is the only published one, hence the tag. This job is
+      # x86_64, which is why the x86_64 build of the tool is the one fetched.
+      - name: Install appimagetool
+        run: |
+          mkdir -p /usr/local/bin
+          curl -fsSL --retry 3 --retry-delay 2 \
+            -o /usr/local/bin/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          test -s /usr/local/bin/appimagetool
+          chmod 755 /usr/local/bin/appimagetool
+          # Version output is cosmetic; the packaging step is what proves the tool
+          # works, and "Check the Linux packages" fails if it did not.
+          APPIMAGE_EXTRACT_AND_RUN=1 /usr/local/bin/appimagetool --version || true
+
+      - name: Package (binary tarball + AppImage tarball)
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/make-linux-app.sh --no-build
+
+      - name: Check the Linux packages
+        run: |
+          set -e
+          # Two tarballs, one artefact each: the plain binary, and the AppImage.
+          # Tarballing keeps the executable bit across downloads.
+          app_tar=$(ls dist/*.AppImage.tar.gz)
+          bin_tar=$(ls dist/*.tar.gz | grep -v '\.AppImage\.tar\.gz$')
+          echo "binary tarball:   $bin_tar"
+          echo "AppImage tarball: $app_tar"
+
+          tmp=$(mktemp -d)
+          tar -xzf "$app_tar" -C "$tmp"
+          app=$(find "$tmp" -name '*.AppImage' -type f)
+          file "$app"
+          test -x "$app" || { echo "::error::the AppImage lost its executable bit"; exit 1; }
+          rm -rf "$tmp"
+
+          tmp=$(mktemp -d)
+          tar -xzf "$bin_tar" -C "$tmp"
+          binary=$(find "$tmp" -name g3data-rs -type f)
+          file "$binary"
+          test -x "$binary" || { echo "::error::the binary lost its executable bit"; exit 1; }
+          # The whole point of the focal container: nothing newer than glibc 2.31.
+          echo "highest glibc symbol required:"
+          objdump -T "$binary" | grep -o 'GLIBC_2\.[0-9]*' | sort -uV | tail -1
+          rm -rf "$tmp"
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: g3data-rs-${{ steps.version.outputs.version }}-linux-x86_64
+          path: |
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  desktop:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # ubuntu-22.04 keeps the Linux binary's glibc requirement at 2.35; use
-          # `ubuntu-latest` if that image ever stops being offered.
-          - name: linux-x86_64
-            os: ubuntu-22.04
           - name: windows-x86_64
             os: windows-latest
           - name: macos
@@ -75,19 +174,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.name }}
-
-      # gpui's build needs pkg-config and clang. No display, X server or Vulkan
-      # driver is required: the snapshots that would need them do not run here.
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config clang libclang-dev \
-            libssl-dev libzstd-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libx11-xcb-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev \
-            libglib2.0-dev
 
       - name: Read version
         id: version
@@ -128,60 +214,6 @@ jobs:
       # Each script packages the binary built above (none of them rebuilds into
       # a different target directory).
 
-      # appimagetool is what turns the AppDir into a single-file AppImage. It
-      # ships as an AppImage itself, so it is downloaded, made executable and put
-      # on PATH; the packaging script picks it up with `command -v appimagetool`.
-      # The continuous build is the only published one, hence the "continuous"
-      # tag — the same URL the AppImage project documents. This job is x86_64,
-      # which is why the x86_64 build of the tool is the one fetched.
-      - name: Install appimagetool
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          mkdir -p "$HOME/.local/bin"
-          curl -fsSL --retry 3 --retry-delay 2 \
-            -o "$HOME/.local/bin/appimagetool" \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          test -s "$HOME/.local/bin/appimagetool"
-          chmod 755 "$HOME/.local/bin/appimagetool"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          # Version output is cosmetic; the packaging step is what proves the
-          # tool works, and "Check the Linux package" fails if it did not.
-          APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/.local/bin/appimagetool" --version || true
-
-      - name: Package (Linux binary tarball + AppImage tarball)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          chmod +x scripts/*.sh
-          ./scripts/make-linux-app.sh --no-build
-
-      - name: Check the Linux packages
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -e
-          # Two tarballs, one artefact each: the plain binary, and the AppImage.
-          # Tarballing keeps the executable bit across downloads.
-          app_tar=$(ls dist/*.AppImage.tar.gz)
-          bin_tar=$(ls dist/*.tar.gz | grep -v '\.AppImage\.tar\.gz$')
-          echo "binary tarball:  $bin_tar"
-          echo "AppImage tarball: $app_tar"
-
-          tmp=$(mktemp -d)
-          tar -xzf "$app_tar" -C "$tmp"
-          app=$(find "$tmp" -name '*.AppImage' -type f)
-          file "$app"
-          test -x "$app" || { echo "::error::the AppImage lost its executable bit"; exit 1; }
-          rm -rf "$tmp"
-
-          tmp=$(mktemp -d)
-          tar -xzf "$bin_tar" -C "$tmp"
-          binary=$(find "$tmp" -name g3data-rs -type f)
-          file "$binary"
-          test -x "$binary" || { echo "::error::the binary lost its executable bit"; exit 1; }
-          rm -rf "$tmp"
-
       - name: Package (macOS .app)
         if: runner.os == 'macOS'
         shell: bash
@@ -202,14 +234,13 @@ jobs:
           name: g3data-rs-${{ steps.version.outputs.version }}-${{ steps.target.outputs.target }}
           path: |
             dist/*.zip
-            dist/*.tar.gz
           if-no-files-found: error
           retention-days: 30
 
   release:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [linux, desktop]
     runs-on: ubuntu-latest
     steps:
       - name: Collect packages

@@ -187,6 +187,10 @@ sudo dnf install gcc-c++ pkgconf clang clang-devel openssl-devel libzstd-devel \
     glib2-devel vulkan-loader mesa-vulkan-drivers
 ```
 
+二进制链接的是**编译它的那台机器**的 glibc，所以「在哪编」决定「能在哪跑」：CI 的产物在 Ubuntu
+20.04 容器里构建，要求保持在 **glibc ≥ 2.31**（Ubuntu 20.04 及更新）；在更新的发行版上自己编，
+要求就会抬到那个发行版的 glibc（22.04 → 2.35，24.04 → 2.39）。
+
 GPUI 的字体栈要求系统至少有一个常见无衬线字体（DejaVu Sans / Noto Sans / Ubuntu / Segoe UI 等）。
 界面文案已经全部改为 ASCII（`X1`、`log10`、`>`），不依赖下标或几何符号；但如果容器里只有
 Liberation 这类不在 GPUI fallback 列表中的字体，GPUI 会在启动时 panic（上游行为）。
