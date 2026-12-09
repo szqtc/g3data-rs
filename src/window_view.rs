@@ -2124,8 +2124,11 @@ impl G3dataView {
                                 false,
                             );
 
-                            for index in 0..4 {
-                                if let Some([x, y]) = control.image[index] {
+                            // Iterating the markers themselves keeps clippy quiet
+                            // (`needless_range_loop`) and says what the index is
+                            // for: the marker kind is its position in the array.
+                            for (index, marker) in control.image.iter().enumerate() {
+                                if let Some([x, y]) = *marker {
                                     theme::paint_marker(
                                         window,
                                         origin,

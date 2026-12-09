@@ -77,8 +77,8 @@ Windows 11。下表记录各平台的发布验证：2026-12-09 那轮跑在 macO
 | macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
 | Linux X11（Rust 1.100） | ✅ 零警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09 复跑；Ubuntu 20.04、Ghostscript 9.50） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证 | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
-| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **64/64** + 快照 44 张（2026-12-05 复跑，含 EPS；未随 65 项套件复跑） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
-| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **65/65** + 离屏快照 42 张（2026-12-05 复跑；未随 66 项套件复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
+| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **65/65** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
+| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **66/66** + 离屏快照 42 张（2026-12-10 复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
 
 测试数为什么不一样：`the_windows_disk_utility_is_not_used_as_imagemagick` 只在 Windows 上编译
 （它检查 `%SystemRoot%\System32\convert.exe` 不会被当成 ImageMagick），所以新代码下 Windows

@@ -77,8 +77,8 @@ Windows 11. The table records the release checks for each platform: the 2026-12-
 and Linux X11, the 2026-12-05 suite on WSL and Windows. Wayland has only been prepared at the code
 level — there was no real Wayland desktop session to test on.
 
-On 2026-12-09, macOS and Linux X11 passed 65 unit tests; on both, the offscreen suite produced 44
-frames and all assertions passed. See [PORTING.md](PORTING.md#42-容易回退的跨平台修复) for the
+On 2026-12-09 macOS and Linux X11 passed 65 unit tests (44 frames each); on 2026-12-10 WSL passed
+65 and Windows 66, with 44 and 42 frames. All assertions passed. See [PORTING.md](PORTING.md#42-容易回退的跨平台修复) for the
 remaining desktop checks.
 
 | Platform | Build | Automated tests | UI / runtime | Packaging |
@@ -86,8 +86,8 @@ remaining desktop checks.
 | macOS (Apple Silicon, Rust 1.100) | ✅ no warnings | ✅ **65/65** + 44 snapshots (2026-12-09) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine | ✅ `make-macOS-app.sh` |
 | Linux X11 (Rust 1.100) | ✅ no warnings | ✅ **65/65** + 44 snapshots (2026-12-09; Ubuntu 20.04, Ghostscript 9.50) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified | ✅ `make-linux-app.sh` |
 | Linux Wayland | builds (`libwayland-dev`) | ⏳ never run inside a Wayland session | ⏳ full screen, drag and drop, fractional scaling and portal dialogs untested | ⏳ same as X11 |
-| WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **64/64** + 44 snapshots (2026-12-05, including EPS; not rerun for the 65-test suite) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
-| Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **65/65** + 42 snapshots (2026-12-05; EPS skipped without Ghostscript; not rerun for the 66-test suite) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
+| WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **65/65** + 44 snapshots (2026-12-10, including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
+| Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **66/66** + 42 snapshots (2026-12-10; EPS skipped without Ghostscript) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
 
 Why the test counts differ: `the_windows_disk_utility_is_not_used_as_imagemagick` is compiled only
 on Windows (it checks that `%SystemRoot%\System32\convert.exe` is never mistaken for ImageMagick),

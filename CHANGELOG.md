@@ -51,8 +51,7 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 - README (both languages): how to pass a file and options to each packaged form — the AppImage, the
   executable inside a macOS `.app`, the Windows `.exe` — plus what each package contains and the
-  current test counts (64 unit tests / 44 snapshots on macOS and WSL, 65 / 42 on Windows; the Linux
-  X11 desktop row keeps its 2026-12-01 numbers, since only macOS and WSL ran the newer suite).
+  current test counts (65 unit tests / 44 snapshots on macOS, Linux X11 and WSL, 66 / 42 on Windows).
 - PORTING.md: the Values column sizing and the headless `Window::bounds_changed` trap are in the
   regression list, and every per-platform section says which numbers were measured when.
 

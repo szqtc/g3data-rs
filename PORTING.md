@@ -18,12 +18,13 @@
 | --- | --- | --- | --- |
 | macOS | ✅ 零本项目警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09） | ✅ `.app` 可启动；PNG/JPEG/PDF/SVG/EPS 正常；颜色正确；Open/Save、剪贴板图片实机确认。⚠️ 未签名 `.app` 从网络下载会被 Gatekeeper 拦（见 P2-9） |
 | Linux / X11 | ✅ 零警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09 复跑：Ubuntu 20.04 / Rust 1.100.0 / X11） | ✅ 真实窗口，五种格式正常；菜单为 `Ctrl+…`；X11 剪贴板图片、zenity 回退、ASCII 字体验证通过 |
-| WSL2 / Ubuntu 24.04 | ✅ 零警告 | ✅ **64/64** + 快照 44 张（2026-12-05 复跑，含 EPS；当前 65 项套件未复跑） | 🟡 进程可启动并持续运行；**WSLg 显示没挂到非交互会话**（X 屏幕 131072×1），窗口无法肉眼确认，见 §4.3 |
-| Windows 11 | ✅ 零警告（2026-12-05 复跑） | ✅ **65/65** + 离屏快照 42 张（2026-12-05 复跑；当前 66 项套件未复跑；EPS 跳过，无 Ghostscript；快照**不含文字**，见 P2-7） | ✅ GUI 子系统；PDF/SVG 进程内渲染（不依赖 `%TEMP%`，见 P2-12）；`CF_DIB` 粘贴实机验证；200% 缩放下界面清晰；无框选截图。⚠️ 未签名 `.exe` 被 SmartScreen 拦（见 P2-9） |
+| WSL2 / Ubuntu 24.04 | ✅ 零警告 | ✅ **65/65** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 进程可启动并持续运行；**WSLg 显示没挂到非交互会话**（X 屏幕 131072×1），窗口无法肉眼确认，见 §4.3 |
+| Windows 11 | ✅ 零警告（2026-12-10 复跑） | ✅ **66/66** + 离屏快照 42 张（2026-12-10 复跑；EPS 跳过，无 Ghostscript；快照**不含文字**，见 P2-7） | ✅ GUI 子系统；PDF/SVG 进程内渲染（不依赖 `%TEMP%`，见 P2-12）；`CF_DIB` 粘贴实机验证；200% 缩放下界面清晰；无框选截图。⚠️ 未签名 `.exe` 被 SmartScreen 拦（见 P2-9） |
 
 - 测试数不是三平台都相同：`the_windows_disk_utility_is_never_used_as_imagemagick` 是
   `cfg(windows)`，所以当前代码 Windows **66**、macOS/Linux/WSL **65**。写 CI 断言时别把总数
-  写死成同一个值；WSL / Windows 的数字仍是 2026-12-05 的 64 / 65，未随 65 项套件复跑。
+  写死成同一个值。四个平台的数字现在都是当前套件的实测结果（macOS / Linux X11 2026-12-09，
+  WSL / Windows 2026-12-10）。
 - Linux Wayland、真实 GNOME/KDE 桌面尚未实测；逐平台待补测项见 §4.3。
 - 可选引擎 `gpui-fast`：只是 feature flag，命令与默认引擎相同（`--features gpui-fast`）。
   macOS 2026-12-06：64/64，44 张快照与默认引擎**逐字节相同**；Linux X11 2026-12-09：65/65 + 44，
@@ -385,11 +386,11 @@ Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast` 两种引擎：均 65/65
 | 后端选择 | ⏳ | 直接启动应走 Wayland；`G3DATA_DISPLAY=x11` / `wayland` 强制切换；WSLg 仍应自动走 X11 |
 | 原生文件对话框的类型过滤（P2-13） | ⏳ 已知不支持 | ashpd 的 `OpenFileRequest`/`SaveFileRequest` 支持 `.filter(FileFilter)`，但 `gpui-pre-linux` 没调用；真实 GNOME/KDE 里应确认「能看到所有文件」「保存不自动补后缀」这两个现状，应用层按扩展名兜底即可 |
 
-**WSL2 / Ubuntu 24.04（2026-12-05 复跑：Rust 1.96.0，lavapipe，12 核）**
+**WSL2 / Ubuntu 24.04（2026-12-10 复跑：Rust 1.96.0，lavapipe，12 核）**
 
 | 检查点 | 状态 | 怎么查 / 结论 |
 | --- | --- | --- |
-| 构建 + 64 项 | ✅ | `cargo test -r --lib` **64/64**（Windows 专属用例在 Linux 上不计入） |
+| 构建 + 65 项 | ✅ | `cargo test -r --lib` **65/65**（Windows 专属用例在 Linux 上不计入） |
 | 快照 44 张 | ✅ | png/jpg/pdf/svg/eps 全部 `loaded`（`gs` 10.02.1），菜单/Keys/Values/resize 断言全过，`nudge:` 方向键准星、`zoom:` 按钮等宽、`values:` 列宽跟随窗口都通过，**文字正常** |
 | clippy | ✅ | `cargo clippy -r --all-targets` 零警告（修掉 2 个 `needless_range_loop`，Rust 1.96 的 clippy 会报） |
 | SVG 文字字体 | ✅ 已修 | 修复前 `svg_text_is_drawn_with_system_fonts` 失败（无 Arial/Helvetica 时通用族解析为空）；`bind_generic_families()` 修好后通过 |
@@ -399,11 +400,11 @@ Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast` 两种引擎：均 65/65
 | 真实窗口 / WSLg | 🟡 | 进程能启动并持续运行（76 线程），但非交互 `wsl.exe` 会话的 X 屏幕是 `131072×1`，窗口不出现在桌面；`zenity` 对照同样不可见 → 环境问题，见 §2.3 |
 | 文件对话框 / 截图 / F11 / 拖放 | ⏳ | 需要真实桌面会话，本轮无法验证 |
 
-**Windows 11（2026-12-05 复跑：Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621 / 200% 缩放）**
+**Windows 11（2026-12-10 复跑：Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621 / 200% 缩放）**
 
 | 检查点 | 状态 | 怎么查 / 结论 |
 | --- | --- | --- |
-| 当前 65 项 / 构建 | ✅ | `cargo build -r` 零警告；`cargo test -r --lib` **65/65**（含 3 个方向键准星单测与 3 个 Values 列宽单测 `columns_split_the_width_the_window_gives_them`、`columns_stop_shrinking_at_the_minimum_width`、`both_columns_are_resized_together`）。2026-12-05 按 §4.1 全量复跑 |
+| 当前 66 项 / 构建 | ✅ | `cargo build -r` 零警告；`cargo test -r --lib` **66/66**（含 3 个方向键准星单测、3 个 Values 列宽单测与 Windows 专属的 `the_windows_disk_utility_is_not_used_as_imagemagick`）。2026-12-10 按 §4.1 全量复跑 |
 | clippy | ✅ | 零警告。修掉 `clipboard_image.rs` 的 `clippy::manual_find`（只在 Windows 编译，Linux 看不到） |
 | 离屏快照 | 🟡 | 已加 Windows dev-dependency 与 `headless_renderer()`，**42 张** PNG、全部断言通过（`nudge: …`、`zoom: the - and + buttons are both 26x23`、`values: the columns follow the window width (210px -> 430px)`、五种格式、菜单/Values/resize）；**PNG 无文字**（P2-7），EPS 因无 Ghostscript 跳过（Linux 是 44 张） |
 | 菜单加速键 | ✅ | 真实窗口 File 菜单为 `File / View / Help`，无 `Win+…`；Linux 快照里 `Ctrl+O`、`Ctrl+Shift+V`、`Ctrl+Shift+C` 显示正常 |
@@ -511,8 +512,8 @@ Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast` 两种引擎：均 65/65
 - **极简字体**：界面字形已 ASCII 化，SVG 通用族也已绑定实有字体；系统若没有任何 GPUI
   fallback 字体（例如只有 Liberation Sans）仍会启动 panic，属上游 `text_system` 行为，
   未 bundle 字体（P2-3）。
-- **Windows**：65 项、快照断言（42 张，含方向键准星与 Values 列宽）、clippy、打包已复跑
-  （2026-12-05，§4.1 全量）；仍未覆盖：`gpui-fast`、
+- **Windows**：66 项、快照断言（42 张，含方向键准星与 Values 列宽）、clippy、打包已复跑
+  （2026-12-10，§4.1 全量）；仍未覆盖：`gpui-fast`、
   中文用户名/带空格路径（P2-4）、125%/150% 缩放与跨屏拖动（P2-5）、F11/Ctrl+滚轮/拖放
   （P2-6）、安装 Ghostscript 后的 EPS、原生 Open/Save 面板的交互（自动化会卡在模态框）。
 - **Windows 离屏快照无文字**（P2-7）：断言能证明布局与交互，但像素级文字回归只能用真实窗口
