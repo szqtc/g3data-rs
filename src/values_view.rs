@@ -197,6 +197,7 @@ impl TableDelegate for PointsTable {
             // The table's own `xsmall` size sets the 12 px cell typography; the
             // theme's base size is the window rem (16), not this app's type size.
             .text_size(px(theme::FONT_SIZE))
+            .font_family(cx.theme().mono_font_family.clone())
             .text_color(cx.theme().foreground)
             .child(self.format.format(value, places))
     }

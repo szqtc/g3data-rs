@@ -8,6 +8,34 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 ## [Unreleased]
 
+### Changed
+
+- Files opened from the command line, the file dialog, or drag and drop now load in the
+  background. A superseded load cannot replace the current image.
+- **Remove all points** clears only data points and keeps the four axis reference points and
+  their values. The button is disabled when there are no data points.
+- Numeric cells in the Values table use the theme's monospace font and remain right-aligned.
+
+### Fixed
+
+- Four-point calibration uses the lines through each pair of axis reference points and solves
+  the affine transform with a determinant. Rotated and oblique axes work, including 90° rotations
+  that produced `NaN` with the original formula. Parallel or nearly parallel axes are rejected.
+- Axis value fields require complete, finite numbers and positive values on logarithmic axes.
+  Invalid input invalidates calibration in the readout, Values table, and export.
+- Rerendering a vector image at a higher resolution preserves existing measurements and leaves
+  unset reference points unset.
+- Choosing a reference point with a button or shortcut moves focus from the previous value
+  field to the image. Placing the point focuses its value field.
+- Linux file dialogs wait for the user's selection. The app falls back to an installed
+  helper if the portal reports an error. Use `G3DATA_FILE_DIALOG=fallback` if the portal hangs.
+
+### Documentation
+
+- Both READMEs explain rotated and oblique axis calibration, how it differs from the original C
+  implementation, and the rules for valid reference points and axis values.
+- Both READMEs and PORTING.md describe the updated Linux file-dialog fallback.
+
 ## [0.3.1] - 2026-12-06
 
 ### Added

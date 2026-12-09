@@ -65,9 +65,12 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 ## 平台支持状态
 
 四个环境实测过：macOS Apple Silicon、Linux X11、WSL2（Ubuntu 24.04）、
-Windows 11。下表每一行是**该平台自己最后一次实跑**：2026-12-06 那轮跑在 macOS 与 Linux X11 上，
+Windows 11。下表记录各平台的发布验证：2026-12-06 那轮跑在 macOS 与 Linux X11 上，
 2026-12-05 那轮跑在 WSL 与 Windows 上。Wayland 只做了代码路径与构建层面的准备，没有真实桌面
 会话可测。
+
+2026-12-09 在 macOS 上通过了 65 项单元测试，标定与加载改动后的离屏测试生成了 44 张快照。
+近期改动的桌面复测项见 [PORTING.md](PORTING.md#42-容易回退的跨平台修复)。
 
 | 平台 | 构建 | 自动化测试 | 界面 / 运行 | 打包 |
 | --- | --- | --- | --- | --- |
@@ -79,7 +82,7 @@ Windows 11。下表每一行是**该平台自己最后一次实跑**：2026-12-0
 
 测试数为什么不一样：`the_windows_disk_utility_is_not_used_as_imagemagick` 只在 Windows 上编译
 （它检查 `%SystemRoot%\System32\convert.exe` 不会被当成 ImageMagick），所以新代码下 Windows
-是 65、其余平台是 64。写 CI 断言时不要写死同一个总数。
+有 66 项单元测试，其余平台有 65 项。
 
 ### 各平台的差异
 
@@ -135,7 +138,7 @@ Windows 11。下表每一行是**该平台自己最后一次实跑**：2026-12-0
 ```sh
 cd g3data-rs
 cargo build --release      # 产物：target/release/g3data-rs
-cargo test -r --lib        # 64 项单元测试（Windows 65 项；离屏快照默认跳过）
+cargo test -r --lib        # 65 项单元测试（Windows 66 项；离屏快照默认跳过）
 ```
 
 ### macOS：生成可以双击的 .app
@@ -508,15 +511,17 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
   清空，窗口回到刚启动时的 "No image loaded" 状态，标题变成 `g3data-rs - no file`。之后再用
   File > Open 会在**同一个窗口**打开新图（而不是另开一个窗口），拖入文件也一样。
   `File > Close`（`Ctrl/Cmd+W`）仍然是关闭整个窗口。
+- **Remove all points** 清除已取的数据点，保留四个轴标定点和对应的刻度值。没有数据点时按钮置灰。
+- **文件在后台加载**。通过命令行、打开对话框或拖放载入文件后，图像会在加载完成时适应窗口。
 - **图像会自动适应窗口**：打开（或拖入）图片时按窗口大小等比缩小，整张图一眼可见；比窗口还
   小的图保持 1:1 不放大。之后可随时用 `Ctrl/Cmd`+滚轮或 `+`/`-` 放大，`0` 回到适应窗口。
 - **View zoom 里的 100 % 就是“整张图刚好铺满窗口”**，不是原始像素的 1:1。以它为基准，数字在
   重新渲染分辨率时不会跳变——看到的一直是同一个大小。左栏底下有 `−`、`+`、`Fit` 按钮。
 - **矢量图放大后会自动变清楚**：一个图像像素被拉伸到超过一个屏幕物理像素时（Retina 上大致是
   放大到 100 % 以上），程序会在后台把 PDF/EPS/SVG 重新渲染成更高分辨率，再替换掉内存里的
-  位图；坐标和控制点按比例跟着换算，画面位置不动。
-- **控制点数值可以直接输入**：点「Set point X1 on X axis」再到图上点完位置后，X1 value 输入框
-  会自动获得焦点并全选，直接敲数字即可覆盖；输入时框内会显示文本光标（插入符）。
+  显示位图。标定点和数据点的文档坐标保持稳定，导出读数也保持一致。
+- **选择待放置的标定点时，焦点会移到图像**。点 Set point 按钮或按 `Alt+1 … Alt+4`，
+  当前数值框的插入符就会消失。到图上点完位置后，对应的数值框会自动获得焦点并全选，直接输入即可。
 - **Processing information 会按需切换科学计数法**：日常量级沿用原版的 `%.5f`
   （`12.34568`），数值小于 `1e-4` 或大于等于 `1e6` 时改用科学计数法，避免出现 `0.00000`
   或一长串零：`1e-6`、`2.3456e7`、`1.3e-32`。尾数最多 5 位小数并去掉多余的 0。
@@ -536,8 +541,7 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 - 表格下方**同一行**排布两个设置：左边 **Sort data:**（`None` / `By X` / `By Y`），右边
   **Format:**（`Scientific` / `General`）。`Scientific` 是固定的科学计数法（`1.2345e0`），
   `General` 是 `%g` 风格（`12.345`、`12.000`、`-34532.000`、`1.2340E24`，整数值保留小数点，
-  量级过大或过小时才用 `E` 指数）。两种写法都**把小数末尾补零到上面的位数**，同一列的小数点
-  因此上下对齐；真的末尾是 0 的读数也不会被截短成看起来更精确的样子。
+  量级过大或过小时才用 `E` 指数）。数值使用主题的等宽字体并右对齐，两种格式都按各读数的精度补齐小数末尾的零。
 - **`Sort data` 的三个选项与主窗口的 Sort output points 是同一个设置**：在哪个窗口点，
   另一个窗口都会同步，主窗口的 `Save As…` 也随之按同样的顺序导出。
 - 表格窗口下方还有 `Save As…`、`Copy table` 和 `Delete` 三个等宽按钮，居中排布：第一个的导出
@@ -630,7 +634,7 @@ View zoom。右上是 Axis points 与 Processing information，后者在 Number 
 ## 测试
 
 ```sh
-cargo test -r --lib            # 64 项单元测试（Windows 65 项）
+cargo test -r --lib            # 65 项单元测试（Windows 66 项）
 cargo clippy -r --all-targets  # 零警告（换 Rust 版本后要重跑，lint 会变）
 ```
 
@@ -721,7 +725,7 @@ GitHub 的 macOS runner 构建（本地不需要 Mac），且**未签名**，下
 | `src/lib.rs` | 命令行解析、GPUI 应用启动、窗口与快捷键绑定（`init()` 供测试复用同一套初始化） |
 | `src/model.rs` | 数值计算与格式化（误差估计保留，但只用于决定表格小数位数；含 txt/csv/npy 输出与单元测试） |
 | `src/image_doc.rs` | 图像解码与按比例缩放（文件与内存字节两条入口；矢量页从渲染出的 PNG **字节**解码，不落地） |
-| `src/file_dialog.rs` | Linux 文件对话框回退：无桌面会话或 portal 超时时用 `zenity` / `kdialog`（唯一能加 `--file-filter` 的地方） |
+| `src/file_dialog.rs` | Linux 文件对话框回退：无桌面会话或 portal 明确报错时用 `zenity` / `kdialog`（唯一能加 `--file-filter` 的地方） |
 | `src/vector.rs` | PDF / SVG 的进程内光栅化（hayro / resvg，输出到内存），PostScript/EPS 走外部转换器，默认 150 dpi；转换器查找、错误文案 |
 | `src/clipboard_image.rs` | Windows 剪贴板 `CF_DIB` / `CF_DIBV5` 读取（GPUI 只认 PNG 等格式） |
 | `src/screenshot.rs` | 一键截图的平台适配（macOS `screencapture` / Linux 桌面截图工具探测） |

@@ -188,7 +188,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
    `xattr -d com.apple.quarantine`；双击本机 `cargo` 产物不会拦，说明拦的是下载来的副本。
 5. **原生对话框没有类型过滤、也不补后缀**（P2-13）：任何「按扩展名决定格式」的逻辑都要能在
    用户输入 `data` 时补默认后缀，并在打开侧做校验。
-6. **测试总数按平台不同**：Windows 62、macOS/Linux/WSL 61（一个 `cfg(windows)` 用例）。
+6. **测试总数按平台不同**：当前代码有 65 项单元测试，Windows 多一个 `cfg(windows)` 用例。
 7. **快照测试前置条件**：`G3DATA_SNAPSHOT_DIR` 必设；Linux 需要 Vulkan（WSL 用 lavapipe）；
    Windows 快照**不含文字**（P2-7）；系统剪贴板里不能有图片（`keys-*` 场景会跳过）。
 8. **clippy 结果随工具链变**：Rust 1.96 报过 `needless_range_loop`、1.100 报过
@@ -221,7 +221,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
 
 ```sh
 cargo build -r                 # 零本项目警告
-cargo test -r --lib            # 64/64（Windows 65/65，多一个 Windows 专属用例）
+cargo test -r --lib            # 65 项（Windows 66 项，多一个 Windows 专属用例）
 cargo clippy -r --all-targets  # 零警告
 
 # 方向键准星 + 五种格式 + 菜单/对话框/Values/resize 断言；不设目录时该测试自动跳过
@@ -276,6 +276,18 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 - 两个平台的 `cargo build -r` 都要求零本项目警告；本轮 Windows 与 WSL 均为 0。
 
 ### 4.2 容易回退的跨平台修复
+
+2026-12-09 在 macOS 上通过 65 项单元测试。标定与后台加载改动后的默认引擎离屏测试生成了
+44 张快照，覆盖五种输入格式。当天后续的焦点、等宽字体和清除数据点改动已通过单元测试，
+仍需按下表在真实桌面复测。§4.3 的既有平台结果保留各自的测试日期。
+
+| 近期改动 | 跨平台复测 |
+| --- | --- |
+| 开图与关闭的时序 | 在 macOS、Windows、Linux X11/Wayland 分别用命令行、Open 和拖放打开 PNG、PDF/SVG。装有 Ghostscript 时加测 EPS。加载较大的文件时检查窗口仍能响应，随后在同一空窗口连续打开两张图，或在加载完成前关闭窗口，确认较早的结果不会覆盖新图。Windows 加测带空格、中文字符的路径。 |
+| 斜交轴与矢量重渲染 | 在旋转 90° 或斜交的图表上标定并取点，确认读数有效。在标定未完成时放大矢量图，确认尚未放置的标定点仍可正常选择。完成标定后，比较放大重渲染前后的导出值。Retina、Windows 125%/150% 和 Wayland 分数缩放下检查标记与图像对齐。 |
+| 标定焦点与清除数据点 | 先输入 X1，再通过按钮和 `Alt+2` 分别选择 X2，确认 X1 插入符立即消失，放点后 X2 数值框得到焦点。在 Linux 桌面确认窗口管理器未拦截快捷键。打开 Values 后点 Remove all points，确认表格更新、四个标定点和刻度仍在，并能直接继续取点。 |
+| Values 等宽字体 | 在 macOS、Linux 和 Windows 的真实窗口分别查看 Scientific / General 格式，确认主题等宽字体可用、数字右对齐且窄窗口仍可阅读。Linux 加测字体较少的环境。Windows 离屏快照缺少 DirectWrite 字形，字体效果需在真实窗口确认。 |
+| Linux portal 回退 | 在 X11/Wayland 桌面分别测试 Open、主窗口 Save As 和 Values Save As。正常面板停留超过 10 秒应保持单一对话框，取消后应安静返回。portal 明确报错时检查是否回退到已安装的辅助对话框，卡住时用 `G3DATA_FILE_DIALOG=fallback` 启动并验证。 |
 
 | 检查点 | 怎么查 |
 | --- | --- |

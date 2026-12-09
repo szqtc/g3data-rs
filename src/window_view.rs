@@ -910,8 +910,11 @@ impl G3dataView {
         Self::about_dialog(window, cx);
     }
 
-    fn set_control_pending(&mut self, index: usize, cx: &mut Context<Self>) {
+    fn set_control_pending(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.pending = Some(index);
+        if self.has_image() {
+            window.focus(&self.image_focus, cx);
+        }
         cx.notify();
     }
 
@@ -941,15 +944,8 @@ impl G3dataView {
     }
 
     fn remove_all_points(&mut self, cx: &mut Context<Self>) {
-        self.control.clear();
         self.points.clear();
         self.highlight = None;
-        self.pending = None;
-        self.status = Default::default();
-        for index in 0..4 {
-            self.entry_enabled[index] = false;
-            self.set_entry_text(index, "");
-        }
         cx.notify();
     }
 
@@ -1645,8 +1641,8 @@ impl G3dataView {
                             .w(px(202.))
                             .selected(active)
                             .disabled(!enabled)
-                            .on_click(cx.listener(move |this, _event, _window, cx| {
-                                this.set_control_pending(index, cx)
+                            .on_click(cx.listener(move |this, _event, window, cx| {
+                                this.set_control_pending(index, window, cx)
                             })),
                     )
                     // A fixed-height label column: the text is centred in the
@@ -2024,7 +2020,6 @@ impl G3dataView {
 
     fn left_column(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let has_points = !self.points.is_empty();
-        let any_point = has_points || self.control.any_set();
 
         div()
             .flex()
@@ -2059,7 +2054,7 @@ impl G3dataView {
                             .label("Remove all points")
                             .small()
                             .h(px(23.))
-                            .disabled(!any_point)
+                            .disabled(!has_points)
                             .on_click(
                                 cx.listener(|this, _event, _window, cx| this.remove_all_points(cx)),
                             ),
@@ -2536,23 +2531,23 @@ impl Render for G3dataView {
                 cx.listener(|this, _: &actions::CloseImage, _window, cx| this.close_image(cx)),
             )
             .on_action(
-                cx.listener(|this, _: &actions::SetControlPoint1, _window, cx| {
-                    this.set_control_pending(0, cx)
+                cx.listener(|this, _: &actions::SetControlPoint1, window, cx| {
+                    this.set_control_pending(0, window, cx)
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &actions::SetControlPoint2, _window, cx| {
-                    this.set_control_pending(1, cx)
+                cx.listener(|this, _: &actions::SetControlPoint2, window, cx| {
+                    this.set_control_pending(1, window, cx)
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &actions::SetControlPoint3, _window, cx| {
-                    this.set_control_pending(2, cx)
+                cx.listener(|this, _: &actions::SetControlPoint3, window, cx| {
+                    this.set_control_pending(2, window, cx)
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &actions::SetControlPoint4, _window, cx| {
-                    this.set_control_pending(3, cx)
+                cx.listener(|this, _: &actions::SetControlPoint4, window, cx| {
+                    this.set_control_pending(3, window, cx)
                 }),
             )
             .on_action(cx.listener(Self::nudge_left))

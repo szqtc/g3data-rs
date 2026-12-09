@@ -73,9 +73,13 @@ what to install instead of failing silently.
 ## Platform support
 
 Four environments have been tested: macOS on Apple Silicon, Linux X11, WSL2 (Ubuntu 24.04) and
-Windows 11. Each row below is that platform's **own last run**: the 2026-12-06 suite ran on macOS
+Windows 11. The table records the release checks for each platform: the 2026-12-06 suite ran on macOS
 and Linux X11, the 2026-12-05 suite on WSL and Windows. Wayland has only been prepared at the code
 level — there was no real Wayland desktop session to test on.
+
+On 2026-12-09, macOS passed 65 unit tests. The offscreen suite generated 44 frames after the
+calibration and loading changes. See [PORTING.md](PORTING.md#42-容易回退的跨平台修复) for the
+remaining desktop checks.
 
 | Platform | Build | Automated tests | UI / runtime | Packaging |
 | --- | --- | --- | --- | --- |
@@ -87,7 +91,7 @@ level — there was no real Wayland desktop session to test on.
 
 Why the test counts differ: `the_windows_disk_utility_is_not_used_as_imagemagick` is compiled only
 on Windows (it checks that `%SystemRoot%\System32\convert.exe` is never mistaken for ImageMagick),
-so Windows has 65 and the other platforms 64. Do not hard-code a single total in CI assertions.
+so the current suite contains 66 tests on Windows and 65 elsewhere.
 
 ### Platform differences
 
@@ -159,7 +163,7 @@ regression list live in [PORTING.md](PORTING.md) (Chinese).
 ```sh
 cd g3data-rs
 cargo build --release      # output: target/release/g3data-rs
-cargo test -r --lib        # 64 unit tests (65 on Windows; the offscreen snapshots are skipped)
+cargo test -r --lib        # 65 unit tests (66 on Windows; the offscreen snapshots are skipped)
 ```
 
 ### macOS: a double-clickable .app
@@ -579,6 +583,10 @@ A few usage details:
   "No image loaded" state with the title `g3data-rs - no file`. A later File > Open then loads the
   new image **into the same window** (no extra window), and so does a drop. `File > Close`
   (`Ctrl/Cmd+W`) still closes the whole window.
+- **Remove all points** clears the picked data and keeps the four axis reference points and
+  their values. The button is disabled when there are no data points.
+- **Files load in the background** when opened from the command line, the file dialog, or drag
+  and drop. The image is fitted once loading completes.
 - **The image fits the window automatically**: opening (or dropping) an image scales it down to
   fit, so the whole graph is visible at once; an image smaller than the window stays at 1:1
   without being enlarged. After that you can zoom with `Ctrl/Cmd`+wheel or `+`/`-`, and `0` returns
@@ -588,11 +596,11 @@ A few usage details:
   stays the same size. The `−`, `+` and `Fit` buttons sit at the bottom of the left column.
 - **Vector pages sharpen themselves when zoomed**: once one image pixel is stretched beyond one
   physical screen pixel (on Retina roughly above 100 %), the program re-renders the PDF/EPS/SVG at
-  a higher resolution in the background and swaps the bitmap in memory; coordinates and control
-  points follow proportionally, so nothing moves on screen.
-- **Control-point values can be typed directly**: after clicking "Set point X1 on X axis" and
-  clicking its position on the image, the X1 value field gets focus with its text selected, so you
-  can just type over it; a text caret is shown while editing.
+  a higher resolution in the background and swaps the display bitmap. The reference points and data
+  points keep their document coordinates, so exported readings stay the same.
+- **Choosing a reference point moves focus to the image**. Click its Set point button or press
+  `Alt+1 … Alt+4` to leave the current value field. After you click the point on the image, its
+  own value field gets focus and selects the text so you can type the new value directly.
 - **Processing information switches to scientific notation when needed**: everyday magnitudes keep
   the original `%.5f` (`12.34568`), while values below `1e-4` or at or above `1e6` switch to
   scientific notation, avoiding `0.00000` or a long string of zeros: `1e-6`, `2.3456e7`, `1.3e-32`.
@@ -620,9 +628,8 @@ A few usage details:
   left and **Format:** (`Scientific` / `General`) on the right. `Scientific` is fixed scientific
   notation (`1.2345e0`); `General` is `%g`-style (`12.345`, `12.000`, `-34532.000`, `1.2340E24`);
   integer values keep a decimal point, and `E` is used only for very large or very small
-  magnitudes. Both formats **pad the fractional part to the decimals computed above**, so the
-  decimal points line up down a column, and a reading that really ends in zero is not truncated
-  into something that looks more precise.
+  magnitudes. The table right-aligns numbers in the theme's monospace font. Both formats pad
+  the fractional part to the precision shown for that reading.
 - **The three `Sort data` options are the same setting as Sort output points in the main window**:
   choosing one in either window updates the other, and the main window's `Save As…` exports in that
   order too.
@@ -745,7 +752,7 @@ following are equivalent reimplementations or added conveniences:
 ## Testing
 
 ```sh
-cargo test -r --lib            # 64 unit tests (65 on Windows)
+cargo test -r --lib            # 65 unit tests (66 on Windows)
 cargo clippy -r --all-targets  # no warnings (re-run after a toolchain upgrade, the lints change)
 ```
 
@@ -852,7 +859,7 @@ Gatekeeper (see "Platform differences").
 | `src/lib.rs` | command-line parsing, GPUI startup, window and key bindings (`init()` lets tests reuse the same setup) |
 | `src/model.rs` | numeric computation and formatting (the error estimate is kept, but only to decide the table's decimals; includes the txt/csv/npy export and unit tests) |
 | `src/image_doc.rs` | image decoding and proportional scaling (file and in-memory entry points; a vector page is decoded from the rendered PNG **bytes**, never written to disk) |
-| `src/file_dialog.rs` | Linux file-dialog fallback: `zenity` / `kdialog` when there is no desktop session or the portal times out (the only place where `--file-filter` could be added) |
+| `src/file_dialog.rs` | Linux file-dialog fallback: `zenity` / `kdialog` when there is no desktop session or the portal reports an error (the only place where `--file-filter` could be added) |
 | `src/vector.rs` | in-process rasterisation of PDF / SVG (hayro / resvg, into memory), PostScript/EPS through external converters, 150 dpi default; converter lookup and error messages |
 | `src/clipboard_image.rs` | Windows clipboard `CF_DIB` / `CF_DIBV5` reading (GPUI only understands PNG and friends) |
 | `src/screenshot.rs` | platform glue for one-shot screen capture (macOS `screencapture`, Linux desktop tool probing) |
