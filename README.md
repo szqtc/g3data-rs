@@ -27,7 +27,7 @@ dependency that pins `gpui`, `gpui_platform`, `gpui-base` and `gpui-component` t
 versions so they cannot drift apart.
 
 - Original g3data: by J. Frantz and P. Novak, <https://github.com/pn2200/g3data>
-- This rewrite: by Whale-chan and Z.-Q. Shen, version 0.3.1, project page
+- This rewrite: by Whale-chan and Z.-Q. Shen, version 0.3.2, project page
   <https://github.com/szqtc/g3data-rs>
 
 What changed between releases is recorded in [CHANGELOG.md](CHANGELOG.md).
@@ -504,9 +504,9 @@ The command-line options are essentially the original ones (`-e` was removed, se
 Every packaged form takes the same arguments, because each one ends up running the same binary:
 
 ```sh
-./g3data-rs-0.3.1-linux-x86_64.AppImage graph.png          # Linux, single file
-./g3data-rs-0.3.1-linux-x86_64.AppImage --help
-./g3data-rs-0.3.1-linux-x86_64.AppImage --lgx --lgy --x0 0 --x1 10 fig.pdf
+./g3data-rs-0.3.2-linux-x86_64.AppImage graph.png          # Linux, single file
+./g3data-rs-0.3.2-linux-x86_64.AppImage --help
+./g3data-rs-0.3.2-linux-x86_64.AppImage --lgx --lgy --x0 0 --x1 10 fig.pdf
 g3data-rs.exe graph.png                                    # Windows
 ```
 

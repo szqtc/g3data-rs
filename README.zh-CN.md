@@ -23,7 +23,7 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 `gpui_platform`、`gpui-base` 与 `gpui-component` 的版本，避免它们彼此错位。
 
 - 原版 g3data：作者 J. Frantz、P. Novak，主页 <https://github.com/pn2200/g3data>
-- 本软件 g3data-rs：作者 Whale-chan、Z.-Q. Shen，版本 0.3.1，项目主页 <https://github.com/szqtc/g3data-rs>
+- 本软件 g3data-rs：作者 Whale-chan、Z.-Q. Shen，版本 0.3.2，项目主页 <https://github.com/szqtc/g3data-rs>
 
 各版本之间的改动记在 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -440,9 +440,9 @@ g3data-rs [OPTIONS] [FILE]...
 每种包装形态都能接同样这些参数，因为它们最后跑的都是同一个二进制：
 
 ```sh
-./g3data-rs-0.3.1-linux-x86_64.AppImage graph.png          # Linux 单文件
-./g3data-rs-0.3.1-linux-x86_64.AppImage --help
-./g3data-rs-0.3.1-linux-x86_64.AppImage --lgx --lgy --x0 0 --x1 10 fig.pdf
+./g3data-rs-0.3.2-linux-x86_64.AppImage graph.png          # Linux 单文件
+./g3data-rs-0.3.2-linux-x86_64.AppImage --help
+./g3data-rs-0.3.2-linux-x86_64.AppImage --lgx --lgy --x0 0 --x1 10 fig.pdf
 g3data-rs.exe graph.png                                    # Windows
 ```
 
