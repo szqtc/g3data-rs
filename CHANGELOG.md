@@ -35,6 +35,8 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 - Both READMEs explain rotated and oblique axis calibration, how it differs from the original C
   implementation, and the rules for valid reference points and axis values.
 - Both READMEs and PORTING.md describe the updated Linux file-dialog fallback.
+- The 2026-12-10 Linux X11 rerun is recorded in both READMEs and PORTING.md: 67/67 unit tests,
+  44 snapshots, clippy clean. The `gpui-fast` numbers remain the 2026-12-09 run (65/65).
 
 ## [0.3.1] - 2026-12-06
 

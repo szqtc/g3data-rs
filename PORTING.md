@@ -10,6 +10,9 @@
 > 2026-12-09 复跑 Linux X11（Ubuntu 20.04 / Rust 1.100.0 / Ghostscript 9.50 / X11）：
 > 默认引擎与 `gpui-fast` 均 **65/65 + 44 张快照**全过。
 >
+> 2026-12-10 复跑 Linux X11（同一环境）：默认引擎 **67/67 + 44 张快照**全过，
+> `clippy -r --all-targets` 零警告；`gpui-fast` 仍是 2026-12-09 的 65/65 + 44。
+>
 > 2026-12-10 复跑 macOS（Rust 1.100）：默认引擎与 `gpui-fast` 均 **67/67 + 44 张快照**全过，
 > `clippy` 零警告（12-09 报的那条 `needless_range_loop` 已修）。
 >
@@ -20,14 +23,13 @@
 | 平台 | 构建 | 自动测试 | 界面 / 运行 |
 | --- | --- | --- | --- |
 | macOS | ✅ 零本项目警告 | ✅ **67/67** + 离屏快照 44 张（2026-12-10 复跑） | ✅ `.app` 可启动；PNG/JPEG/PDF/SVG/EPS 正常；颜色正确；Open/Save、剪贴板图片实机确认。⚠️ 未签名 `.app` 从网络下载会被 Gatekeeper 拦（见 P2-9） |
-| Linux / X11 | ✅ 零警告 | ✅ **65/65** + 离屏快照 44 张（2026-12-09 复跑：Ubuntu 20.04 / Rust 1.100.0 / X11） | ✅ 真实窗口，五种格式正常；菜单为 `Ctrl+…`；X11 剪贴板图片、zenity 回退、ASCII 字体验证通过 |
+| Linux / X11 | ✅ 零警告（2026-12-10 复跑） | ✅ **67/67** + 离屏快照 44 张（2026-12-10 复跑：Ubuntu 20.04 / Rust 1.100.0 / X11） | ✅ 真实窗口，五种格式正常；菜单为 `Ctrl+…`；X11 剪贴板图片、zenity 回退、ASCII 字体验证通过（2026-12-09） |
 | WSL2 / Ubuntu 24.04 | ✅ 零警告 | ✅ **67/67** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 进程可启动并持续运行；**WSLg 显示没挂到非交互会话**（X 屏幕 131072×1），窗口无法肉眼确认，见 §4.3 |
 | Windows 11 | ✅ 零警告（2026-12-10 复跑） | ✅ **68/68** + 离屏快照 42 张（2026-12-10 复跑；EPS 跳过，无 Ghostscript；快照**不含文字**，见 P2-7） | ✅ GUI 子系统；PDF/SVG 进程内渲染（不依赖 `%TEMP%`，见 P2-12）；`CF_DIB` 粘贴实机验证；200% 缩放下界面清晰；无框选截图。⚠️ 未签名 `.exe` 被 SmartScreen 拦（见 P2-9） |
 
 - 测试数不是三平台都相同：`the_windows_disk_utility_is_never_used_as_imagemagick` 是
   `cfg(windows)`，所以当前代码 Windows **68**、macOS/Linux/WSL **67**。写 CI 断言时别把总数
-  写死成同一个值。四个平台的数字现在都是当前套件的实测结果（macOS / WSL / Windows 2026-12-10，
-  Linux X11 2026-12-09）。
+  写死成同一个值。四个平台的数字现在都是当前套件的实测结果（2026-12-10 全部复跑）。
 - Linux Wayland、真实 GNOME/KDE 桌面尚未实测；逐平台待补测项见 §4.3。
 - 可选引擎 `gpui-fast`：只是 feature flag，命令与默认引擎相同（`--features gpui-fast`）。
   macOS 2026-12-10：67/67，44 张快照与默认引擎**逐字节相同**；Linux X11 2026-12-09：65/65 + 44，
@@ -244,8 +246,8 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 ```
 
 - 2026-12-09 的 Linux 复跑在 `src/window_view.rs` 报过 1 个 `needless_range_loop`（四个角点的
-  `for index in 0..4`，`eeeab8e` 引入）；该循环已改成直接遍历标记，2026-12-10 的 macOS 复跑
-  零警告。升级工具链后仍要重跑 clippy。
+  `for index in 0..4`，`eeeab8e` 引入）；该循环已改成直接遍历标记，2026-12-10 的 macOS 与
+  Linux 复跑零警告。升级工具链后仍要重跑 clippy。
 - 快照测试必须 `harness = false` 在平台主线程运行；Linux 用 WGPU 离屏渲染，macOS 用 Metal，
   Windows 由 `tests/snapshot.rs` 自己建 `WgpuHeadlessRenderer`（P2-7）。
 - **CI 已落地**：`.github/workflows/build.yml` 在三个目标上跑「构建 + 单测 + clippy
@@ -291,7 +293,8 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 ### 4.2 容易回退的跨平台修复
 
-2026-12-10 在 macOS 上通过 67 项单元测试（44 张快照，默认与 `gpui-fast` 两种引擎）。2026-12-09
+2026-12-10 在 macOS 上通过 67 项单元测试（44 张快照，默认与 `gpui-fast` 两种引擎）；同一天
+在 Linux X11 复跑默认引擎：67/67、44 张快照、全部断言通过。2026-12-09
 在 Linux X11（Ubuntu 20.04 / Rust 1.100.0 / Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast`
 两种引擎：均 65/65、44 张快照、全部断言通过
 （`gpui-fast` 只有 About 两帧各差 1 像素/1 个通道）。标定与后台加载改动后的默认引擎离屏测试
@@ -343,9 +346,10 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 > `columns_stop_shrinking_…`、`both_columns_are_resized_together`）与 4 帧 `values-7-width-*` 均通过。
 >
 > 2026-12-05 复跑的是 **WSL**（64/64、快照 44 张、五种格式、只读 `TMPDIR` 下的 PDF/SVG）。
-> **Linux X11 于 2026-12-09 复跑**：65/65 + 44 张，列宽单测与 `values-7-width-*` 通过，
-> `gpui-fast` 同样 65/65 + 44。其余界面项仍需真实 WM/Wayland。下表是 macOS / Linux Wayland /
-> WSL / Windows 上**不能假设随之成立**的检查点。2026-12-01 的 Windows 与 WSL 两轮是按本节逐条走的，
+> **Linux X11 于 2026-12-10 复跑**：67/67 + 44 张，列宽单测与 `values-7-width-*` 通过；
+> `gpui-fast` 仍为 2026-12-09 的 65/65 + 44。其余界面项仍需真实 WM/Wayland。下表是
+> macOS / Linux Wayland / WSL / Windows 上**不能假设随之成立**的检查点。
+> 2026-12-01 的 Windows 与 WSL 两轮是按本节逐条走的，
 > 结论写在各自的表里；2026-12-05 的复跑只覆盖测试数与打包。
 >
 > **所有平台都包含 5 个平台无关单测**（转换器查找、错误文案、临时目录）、3 个方向键准星单测和
@@ -370,12 +374,12 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | 打包 | ✅ | 2026-12-06 用 0.3.0 重跑：`./scripts/make-macOS-app.sh` 产出 28.0 MB bundle（`build.rs` 在 macOS 是空操作，构建零警告）；`open -n` LaunchServices 启动正常；最小 `PATH` 打开 PDF/SVG/EPS 均正常；`--features gpui-fast` 独立 bundle（30.6 MB，id `org.g3data-rs.app.gpui-fast`）也能启动 |
 | 可选引擎 | ✅ | `cargo test -r --features gpui-fast --lib` 67/67；快照 44 张与默认引擎逐字节相同（2026-12-10） |
 
-**Linux X11（2026-12-09 复跑：65/65 + 快照 44 张）**
+**Linux X11（2026-12-10 复跑：67/67 + 快照 44 张；桌面项为 2026-12-09 结果）**
 
 | 检查点 | 状态 | 怎么查 |
 | --- | --- | --- |
-| 65 项 + 快照 | ✅ | 2026-12-09：`cargo test -r --lib` **65/65**；`G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test -r --test snapshot` **44 张**、五种格式全 `loaded`（EPS 走 `gs` 9.50），`keys: the paste shortcut reached the action handler`（剪贴板无图，未跳过）、方向键准星/落点、`values: the columns follow the window width (210px -> 430px)`、`zoom: the - and + buttons are both 26x23` 与 resize 断言全过 |
-| clippy | 🟡 1 条待修 | 2026-12-09：`cargo clippy -r --all-targets` 在 `src/window_view.rs:2128` 报 `needless_range_loop`（四个角点的 `for index in 0..4`，`eeeab8e` 引入），其余零警告；`cargo build -r` 本身零本项目警告 |
+| 67 项 + 快照 | ✅ | 2026-12-10：`cargo test -r --lib` **67/67**；`G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test -r --test snapshot` **44 张**、五种格式全 `loaded`（EPS 走 `gs` 9.50），`keys: the paste shortcut reached the action handler`（剪贴板无图，未跳过）、方向键准星/落点、`values: the columns follow the window width (210px -> 430px)`、`zoom: the - and + buttons are both 26x23` 与 resize 断言全过 |
+| clippy | ✅ 零警告 | 2026-12-10：`cargo clippy -r --all-targets` 零警告；2026-12-09 报的 `src/window_view.rs` `needless_range_loop` 已随 `eeeab8e` 的循环改写消失，`cargo build -r` 本身零本项目警告 |
 | 矢量错误文案 | 🟡 单测通过 | 单测 `a_rejected_pdf_explains_the_built_in_renderer_first` 通过；实际打开坏 PDF 的对话框未点 |
 | `/tmp` 只读时也能开 PDF/SVG（P2-12） | ✅ | 用 `TMPDIR=/proc`、无 `gs` 的 PATH 跑 0.3.0 快照：PDF/SVG 正常载入（42 张，EPS 按设计跳过）；内置渲染不写临时文件 |
 | `convert` 名冲突（P2-10） | ✅ 不适用 | Linux 上 `convert` 通常就是 ImageMagick；该修复只排除 `%SystemRoot%` 下的同名程序，Linux 不受影响。但要确认装了 ImageMagick 时 EPS 仍走 `convert` 成功（不是被误跳过） |
@@ -512,8 +516,9 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 - **macOS 已按新代码跑测试（2026-12-10）**：67/67、快照 44 张（默认与 `gpui-fast` 两种引擎）；
   打包与最小 `PATH` 启动于
   2026-12-06 通过。**WSL 已按旧套件复跑（2026-12-05）**：64/64、快照 44 张、只读 `TMPDIR` 下的
-  PDF/SVG 均通过。**Linux X11 已按新代码复跑（2026-12-09）**：65/65、快照 44 张、
-  `gpui-fast` 65/65 + 44 张；只读 `TMPDIR` 下的 PDF/SVG 于 2026-12-06 通过。仍未覆盖：真实 WM
+  PDF/SVG 均通过。**Linux X11 已按新代码复跑（2026-12-10）**：67/67、快照 44 张；
+  `gpui-fast` 仍是 2026-12-09 的 65/65 + 44 张；只读 `TMPDIR` 下的 PDF/SVG 于 2026-12-06 通过。
+  仍未覆盖：真实 WM
   下的截图框选、F11、Ctrl+滚轮、拖放、分数缩放与原生 portal；`src/window_view.rs` 的
   `needless_range_loop` 已修，2026-12-10 复跑零警告。
 - **Wayland / 真实 GNOME/KDE**：截图、窗口恢复、全屏、剪贴板图片、拖放、分数缩放、菜单图标
