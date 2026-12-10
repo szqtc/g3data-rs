@@ -73,18 +73,18 @@ what to install instead of failing silently.
 ## Platform support
 
 Four environments have been tested: macOS on Apple Silicon, Linux X11, WSL2 (Ubuntu 24.04) and
-Windows 11. The table records the release checks for each platform: the 2026-12-09 suite ran on macOS
-and Linux X11, the 2026-12-05 suite on WSL and Windows. Wayland has only been prepared at the code
-level — there was no real Wayland desktop session to test on.
+Windows 11. The table records the release checks for each platform: macOS ran the 2026-12-10 suite,
+Linux X11 the 2026-12-09 one, WSL and Windows the 2026-12-10 one. Wayland has only been prepared at
+the code level — there was no real Wayland desktop session to test on.
 
-On 2026-12-09 macOS and Linux X11 passed 65 unit tests (44 frames each); on 2026-12-10 WSL passed
-67 and Windows 68, with 44 and 42 frames (two tests were added since the 12-09 run). All assertions
-passed. See [PORTING.md](PORTING.md#42-容易回退的跨平台修复) for the
+On 2026-12-10 macOS passed 67 unit tests (44 frames), WSL 67 (44) and Windows 68 (42); Linux X11
+still carries its 2026-12-09 run of 65 tests (44 frames), two tests behind since the value-error
+fix. All assertions passed. See [PORTING.md](PORTING.md#42-容易回退的跨平台修复) for the
 remaining desktop checks.
 
 | Platform | Build | Automated tests | UI / runtime | Packaging |
 | --- | --- | --- | --- | --- |
-| macOS (Apple Silicon, Rust 1.100) | ✅ no warnings | ✅ **65/65** + 44 snapshots (2026-12-09) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine | ✅ `make-macOS-app.sh` |
+| macOS (Apple Silicon, Rust 1.100) | ✅ no warnings | ✅ **67/67** + 44 snapshots (2026-12-10) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine | ✅ `make-macOS-app.sh` |
 | Linux X11 (Rust 1.100) | ✅ no warnings | ✅ **65/65** + 44 snapshots (2026-12-09; Ubuntu 20.04, Ghostscript 9.50) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified | ✅ `make-linux-app.sh` |
 | Linux Wayland | builds (`libwayland-dev`) | ⏳ never run inside a Wayland session | ⏳ full screen, drag and drop, fractional scaling and portal dialogs untested | ⏳ same as X11 |
 | WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **67/67** + 44 snapshots (2026-12-10, including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
@@ -759,12 +759,13 @@ following are equivalent reimplementations or added conveniences:
 
 ```sh
 cargo test -r --lib            # 67 unit tests (68 on Windows)
-cargo clippy -r --all-targets  # target: no warnings (2026-12-09: one pending, see below)
+cargo clippy -r --all-targets  # target: no warnings (2026-12-10: zero)
 ```
 
 The 2026-12-09 Linux run reported one `needless_range_loop` warning in `src/window_view.rs` (the
-loop over the four marker corners); everything else is clean and `cargo build -r` itself has no
-warnings. Re-run clippy after a toolchain upgrade — the lints change.
+loop over the four marker corners); the loop now iterates the markers directly, and the 2026-12-10
+macOS run is clean. `cargo build -r` itself has no warnings. Re-run clippy after a toolchain
+upgrade — the lints change.
 
 Unit tests in `src/model.rs` cover affine calibration (including axes rotated by 90° and
 parallel axes), logarithmic axes, complete finite axis-value parsing, number formatting, sorting,
@@ -819,7 +820,7 @@ cargo run --release --features gpui-fast      # straight from cargo
 
 The engine switch is a feature flag, so the same commands exercise the same code:
 `cargo test -r --features gpui-fast --lib` and `G3DATA_SNAPSHOT_DIR=… cargo test -r --features
-gpui-fast --test snapshot`. On macOS (2026-12-06) 64/64 and all 44 snapshots passed and were
+gpui-fast --test snapshot`. On macOS (2026-12-10) 67/67 and all 44 snapshots passed and were
 byte-identical to the default engine. Linux X11 (2026-12-09) passed 65/65 + 44; the two
 About-dialog frames differed from the default engine by one pixel each (a single channel step) and
 the other 42 were byte-identical. One cold Linux snapshot run (2026-12-06) ended with a SIGSEGV
