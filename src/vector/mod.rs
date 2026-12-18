@@ -45,13 +45,6 @@ pub fn is_vector(path: &Path) -> bool {
     extension(path).is_some_and(|ext| EXTENSIONS.contains(&ext.as_str()))
 }
 
-/// Whether this machine can rasterise PostScript/EPS right now.
-///
-/// Only external-only mode needs to probe the converter search path.
-pub fn can_render_postscript() -> bool {
-    builtin_preferred() || external::can_render_postscript()
-}
-
 fn extension(path: &Path) -> Option<String> {
     path.extension()
         .map(|ext| ext.to_string_lossy().to_ascii_lowercase())

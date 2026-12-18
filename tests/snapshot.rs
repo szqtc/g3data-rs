@@ -687,17 +687,19 @@ fn context() -> HeadlessAppContext {
 /// The offscreen renderer, on the platforms that have one.
 ///
 /// `gpui_kit::platform::current_headless_renderer()` answers this for macOS
-/// (Metal) and Linux (WGPU) only; on Windows it returns `Ok(None)` and the
-/// harness used to panic with "no HeadlessRenderer configured". The same WGPU
-/// renderer is a normal crate there (see `Cargo.toml`), so Windows gets it
-/// directly instead of losing the whole snapshot suite.
+/// (Metal) and Linux (WGPU); on Windows the default engine returns
+/// `Ok(None)` and the harness used to panic with "no HeadlessRenderer
+/// configured". The same WGPU renderer is a normal crate there (see
+/// `Cargo.toml`), so the default engine gets it directly. `gpui-fast` instead
+/// exposes its native Direct3D 11 renderer through the platform function, so
+/// that engine must not be given the default engine's WGPU renderer.
 fn headless_renderer() -> anyhow::Result<Option<Box<dyn gpui_kit::PlatformHeadlessRenderer>>> {
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", not(feature = "gpui-fast")))]
     {
         gpui_wgpu::WgpuHeadlessRenderer::new()
             .map(|renderer| Some(Box::new(renderer) as Box<dyn gpui_kit::PlatformHeadlessRenderer>))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(any(not(target_os = "windows"), feature = "gpui-fast"))]
     {
         gpui_kit::platform::current_headless_renderer()
     }

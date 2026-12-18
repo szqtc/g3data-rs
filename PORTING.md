@@ -16,7 +16,8 @@
 | Linux x86_64（Ubuntu 20.04），Rust 1.100.0 | 默认引擎与 `gpui-fast` 均通过 73/73 单测，WGPU 离屏测试各生成 46 张快照、全部断言通过 | 两种引擎的 46 张中 45 张逐字节相同；`keys-1-paste.png` 的差异与 macOS 相同（1,620 像素、最大单通道差 97、x 1278–1359、y 378–445）。`format-eps` 由内置 stet 载入（本机 gs 9.50 也可用）；未复测真实桌面和打包产物 |
 | 编译与静态检查 | 默认引擎与 `gpui-fast` 在 macOS 和 Linux 上都通过 `cargo check --locked --all-targets` 和 `cargo clippy --locked --all-targets -- -D warnings` | `cargo fmt --check` 的差异见 §4.1 |
 | 矢量图加载 | PDF、SVG 六组 BGRA 与旧路径逐字节一致。EPS 两个样本、三档 DPI 均成功，Ghostscript 回退用例通过 | 文末有基准数据和测量口径。EPS 字体与抗锯齿有差异，无法据此推断所有 PS 文件兼容；Linux 本轮由快照和单测验证内置 stet 与 gs 回退，未跑基准 |
-| WSL、Windows | 等待新依赖复测 | §1.4 和 §4.3 中 Linux 的真实桌面项仍是旧记录；WSL/Windows 各表保留升级前结果，不能当作本轮验收结果 |
+| Windows x86_64（Rust 1.100.1） | 默认引擎与 `gpui-fast` 均通过 74/74 单测及 `cargo clippy --all-targets -- -D warnings`；WGPU 与原生 D3D11 离屏测试各生成 46 张快照、全部断言通过（2026-12-19） | 两种引擎 43/46 逐字节相同（`keys-1-paste.png`、`menu-2-about.png`、`menu-2-about-2.png` 有差异）；EPS 由内置 stet 载入；快照仍无文字。Windows 真实桌面与打包未复测 |
+| WSL2 / Ubuntu 24.04.2（Rust 1.100.1） | 默认引擎与 `gpui-fast` 各通过 73/73 单测及 `cargo clippy --all-targets -- -D warnings`；WGPU 离屏测试各生成 46 张快照、全部断言通过（2026-12-19） | 两引擎只有 8/46 张逐字节相同；其余 38 张的差异集中在文字渲染（最多 8,993 个像素，最大单通道差 228），原因尚未定位；布局与断言一致，不能当作两引擎的字节基线。本机 gs 10.02.1，EPS 与 Ghostscript 回退单测通过；真实窗口与打包未复测 |
 
 目录重组后复跑了 73 项单测、Metal 离屏测试、Clippy 和两组基准。与重组前的本机输出逐字节对照，
 46 张界面快照、6 份 PDF/SVG 原始 BGRA 和 12 张 EPS 对照 PNG 均一致。之后又用
@@ -25,7 +26,17 @@
 最大单通道差 97，位置为 x 1278–1359、y 378–445）。Linux（Ubuntu 20.04 / Rust 1.100.0 /
 Ghostscript 9.50）于同日按同一套命令复跑默认引擎与 `gpui-fast`：各 73/73 + 46 张快照，
 45 张逐字节相同，`keys-1-paste.png` 的差异与 macOS 完全一致；`formats: eps loaded` 由内置
-stet 完成，Ghostscript 回退单测通过。基准复核使用以下命令，
+stet 完成，Ghostscript 回退单测通过。2026-12-19 在 Windows 11（Rust 1.100.1）上复跑两种引擎：
+各 74/74 单测、46 张快照、全部断言通过；43/46 逐字节相同，差异为 `keys-1-paste.png`、
+`menu-2-about.png`、`menu-2-about-2.png`（1,552 / 1,902 / 1,902 个像素，最大单通道差
+97 / 48 / 48）。Windows 的 EPS 也由其内置 stet 载入，默认引擎与 `gpui-fast` 的离屏 PNG 仍无
+文字；两种引擎的 clippy 与 release 构建均零本项目警告。Windows 基准、真实桌面和打包未复测。
+2026-12-19 在 WSL2 / Ubuntu 24.04.2（Rust 1.100.1，12 核）上复跑两种引擎：各 73/73 单测、
+46 张快照、全部断言通过，clippy 与 release 构建也零本项目警告。两引擎只有 8/46 张逐字节相同：
+其余 38 张的像素差集中在文字区域（最少 1,982、最多 8,993 个像素，最大单通道差 228），布局与
+全部断言一致，具体原因尚未定位。本机有 gs 10.02.1，内置 stet 单测与 Ghostscript 回退单测通过，
+两个引擎的 `formats: eps loaded` 均成功；WSL 的真实窗口与打包未复测。
+基准复核使用以下命令，
 其中 EPS 基准需要 PATH 中的 `gs`。两个目录参数用于保存对照文件。
 
 ```sh
@@ -56,7 +67,7 @@ Linux 使用同一组命令；离屏渲染走 WGPU，需要可用的 Vulkan 设�
 
 | 模块 | 当前实现 | 回归风险 |
 | --- | --- | --- |
-| [Cargo.toml](Cargo.toml)、[src/lib.rs](src/lib.rs) | GPUI Kit、Base、Component 1.0.0，GPUI 0.3.0，备选 gpui-fast 0.1.23。Windows 离屏测试使用 gpui_renderer_wgpu 0.3.0 | `open_window` 返回异步任务。主窗口需保留任务执行，Values 在创建时读取最新数据，快照在前台执行器等待窗口 |
+| [Cargo.toml](Cargo.toml)、[src/lib.rs](src/lib.rs) | GPUI Kit、Base、Component 1.0.0，GPUI 0.3.0，备选 gpui-fast 0.1.23。Windows 默认引擎的离屏测试使用 gpui_renderer_wgpu 0.3.0；`gpui-fast` 使用平台自己的 D3D11HeadlessRenderer | `open_window` 返回异步任务。主窗口需保留任务执行，Values 在创建时读取最新数据，快照在前台执行器等待窗口 |
 | [src/window_view.rs](src/window_view.rs)、[src/values_view.rs](src/values_view.rs) | 画布共享 `Rc<Vec<_>>`，Values 用弱引用标识点集，并比较标定、对数开关和排序。鼠标移动先判断是否需要重建表格 | 改点集时使用 `Rc::make_mut` 或替换整个容器。检查增删点、排序、改轴值、连续点 View、关闭主窗口后表格是否同步 |
 | [PDF](src/vector/pdf.rs)、[SVG](src/vector/svg.rs)、[src/image_doc.rs](src/image_doc.rs) | hayro 0.9.0、resvg 0.49.0 交出 RGBA，image 0.25.10 复用缓冲区。SVG 先解除预乘，再铺白、缩放、转 BGRA | 高倍重绘后检查标定和取点，半透明红色不能变暗或变蓝 |
 | [src/vector/postscript.rs](src/vector/postscript.rs) | stet 0.13.0 解释第一页，禁用主机访问。解释器限时 5 秒、VM 预算 128 MiB，光栅上限单边 16,000 像素、总计 6,400 万像素 | 保留 `keep_partial_pages()` 和 `last_error()` 配对检查。解释器预算不覆盖外部进程和全部光栅内存。失败时先试 Ghostscript，再按 `PS_CONVERTERS` 顺序回退 |
@@ -67,7 +78,7 @@ Linux 使用同一组命令；离屏渲染走 WGPU，需要可用的 Vulkan 设�
 ### 1.3 建议接手顺序
 
 1. **验证干净检出**。先在没有 Ghostscript 的机器上用默认模式打开 `tests/fixtures/example_figure.eps`，检查坐标轴、文字、误差棒及缩放。装好 Ghostscript 后运行 `cargo test --locked --lib ghostscript_handles_a_job_rejected_by_stet`。该用例在找不到 gs 时提前返回，不能凭绿色结果断言回退已运行。
-2. **复测 Windows、WSL 和 Linux 真实桌面**。Linux 自动测试已在 2026-12-18 用新依赖通过（73/73 + 46 张快照，两种引擎），但仍需在真实 WM 下检查截图、文件对话框、字体和剪贴板。优先检查 Windows 渲染依赖和路径、WSLg 真实窗口；再测 `gpui-fast` 的 Values 窗口与异步关闭行为。旧版本的平台风险见 §6。
+2. **复测真实桌面和 WSLg**。Linux 自动测试（2026-12-18）以及 Windows、WSL 自动测试（2026-12-19）都已用新依赖通过（Linux/WSL 73/73，Windows 74/74，各 46 张快照、两种引擎；WSL 两引擎快照有大量文字像素差，见 §4.3），但仍需在真实 WM / Windows 桌面 / WSLg 可见窗口下检查截图、文件对话框、字体和剪贴板。再测 `gpui-fast` 的 Values 窗口与异步关闭行为。旧版本的平台风险见 §6。
 3. **补充文档样本**。测试复杂 Illustrator EPS、带嵌入字体的 PS、多页 PS、损坏或不完整文档。核对实际曲线和标定点。手动对照时可用 `G3DATA_VECTOR=external cargo run --locked -- tests/fixtures/example_figure.eps`，该变量会跳过全部内置渲染器。
 4. **发布前**。复跑 release、打包与真实窗口验证，记录工具链、测试输出和缺失的场景，再按发布流程更新版本号和 Changelog。
 
@@ -87,7 +98,8 @@ Linux 使用同一组命令；离屏渲染走 WGPU，需要可用的 Vulkan 设�
 - 可选引擎 `gpui-fast`：只是 feature flag，命令与默认引擎相同（`--features gpui-fast`）。
   macOS 2026-12-10：67/67，44 张快照与默认引擎**逐字节相同**；Linux X11 2026-12-09：65/65 + 44，
   About 两帧各差 1 像素（单通道差 1）、其余 42 张逐字节相同；2026-12-06 曾有一次冷跑在全部
-  断言通过后退出时 SIGSEGV，之后 6 次及 2026-12-09 的复跑均正常。CI 不覆盖，Windows / WSL 未测。
+  断言通过后退出时 SIGSEGV，之后 6 次及 2026-12-09 的复跑均正常。CI 不覆盖这套引擎；
+  当时 Windows / WSL 未测，两者的结果已由 2026-12-19 的复跑补上（见 §4.3）。
 - 本机 Linux X11 还验证了 P1-7（X11 剪贴板图片）与 P2-3（ASCII 文案/极简字体）；Wayland、
   截图、F11/滚轮/拖放、原生 portal、高 DPI 仍待真实桌面复测。
 - WSL 本轮补测并修掉两处只在最小化系统上暴露的问题：SVG `<text>` 无字形（P2-3 的延伸）与
@@ -199,10 +211,12 @@ sudo apt install build-essential pkg-config clang libclang-dev \
   `g3data-rs - no file` 变成 `Pasted image - g3data-rs`，图正常显示。
 - EPS/PS 的 Ghostscript 在 Windows 上名为 `gswin64c.exe` / `gswin32c.exe`；`vector` 的查找
   同时接受这两个名字和 `gs.exe`。即使没有 Ghostscript，也应验证内置 EPS 渲染。
-- **`cargo test --test snapshot` 需要 `gpui_renderer_wgpu`**（`Cargo.toml` 的 Windows dev-dependency）：
-  `gpui_platform::current_headless_renderer()` 在 Windows 返回 `Ok(None)`，缺了它会
-  panic `no HeadlessRenderer configured`。即使装上，Windows 离屏渲染**只画布局不画文字**
-  （P2-7），看字形要用真实窗口。
+- **`cargo test --test snapshot` 在 Windows 默认引擎需要 `gpui_renderer_wgpu`**（`Cargo.toml` 的
+  Windows dev-dependency）：GPUI 默认平台的 `current_headless_renderer()` 在 Windows 返回
+  `Ok(None)`，缺了它会 panic `no HeadlessRenderer configured`。`gpui-fast` 不要走这个 WGPU
+  分支：它的 `current_headless_renderer()` 返回原生 `D3D11HeadlessRenderer`，把一个引擎的
+  renderer 强转成另一个引擎的 `PlatformHeadlessRenderer` 会编译失败。两种引擎的 Windows
+  离屏渲染都**只画布局不画文字**（P2-7），看字形要用真实窗口。
 - 打包：`.\scripts\make-windows-app.cmd`（推荐）或 `.\scripts\make-windows-app.ps1`
   （`-NoBuild` / `-NoZip` / `-Features gpui-fast` / `-Offline`），产出
   `dist\g3data-rs-<version>-windows-<arch>\` 与同名 `.zip`。脚本会自检 `Windows GUI` 子系统与
@@ -235,7 +249,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
 | P2-4 | Windows 路径/编码 | `src/vector/external.rs` `resolve_arg` / `temp_path` | 中文用户名、带空格路径、`-sOutputFile=` 拼接未实测（本轮用户名为 ASCII）；`{in}`/`{out}` 整参数走 `OsString`，但 `-sOutputFile={out}` 这类模板会经 `to_string_lossy`（临时路径为 ASCII，源路径仍是整参数），不要新增字符串拼接 |
 | P2-5 | 高 DPI | `src/window_view.rs` 的 `zoom * screen_scale` | Windows 125%/150% 与 Linux 分数缩放下，矢量重渲染时机和标记/准星对齐需确认。本轮在 200%（`AppliedDPI=192`）实机确认窗口与文字清晰、无位图拉伸（P2-2 的清单声明 `PerMonitorV2`）；125%/150% 与拖动跨屏仍未测 |
 | P2-6 | F11 / Ctrl+滚轮 / 拖放 | 各平台后端 | Wayland 全屏依赖 compositor；修饰键映射、拖放 URI、Ctrl+滚轮缩放各平台各测一次 |
-| P2-7 | Windows 离屏快照只有布局、没有文字 | `tests/snapshot.rs`、`Cargo.toml` | `gpui_platform::current_headless_renderer()` 在 Windows 返回 `Ok(None)`（只有 macOS Metal / Linux WGPU），原来直接 panic。现在 `tests/snapshot.rs` 自建 `gpui_wgpu::WgpuHeadlessRenderer`，断言全部通过，但**PNG 里没有字形**：Windows 的文本系统走 DirectWrite，WGPU 离屏渲染器不上传它的字形（macOS/Linux 用 cosmic-text，正常）。判界面文字仍以真实窗口为准；不要拿 Windows 快照当文字回归基线 |
+| P2-7 | Windows 离屏快照只有布局、没有文字 | `tests/snapshot.rs`、`Cargo.toml` | 默认引擎的 `gpui_platform::current_headless_renderer()` 在 Windows 返回 `Ok(None)`（只有 macOS Metal / Linux WGPU），原来直接 panic。`tests/snapshot.rs` 现在只在 Windows 且未启用 `gpui-fast` 时自建 `gpui_wgpu::WgpuHeadlessRenderer`；`gpui-fast` 的 `current_headless_renderer()` 返回原生 `D3D11HeadlessRenderer`，两套 renderer 属于不同引擎的 GPUI，**不能强转为对方的 `PlatformHeadlessRenderer`**。2026-12-19 两种引擎各 46 张、断言全部通过，但**PNG 里都没有字形**：Windows 的文本系统走 DirectWrite，离屏输出不上传字形（macOS/Linux 用 cosmic-text，正常）。判界面文字仍以真实窗口为准；不要拿 Windows 快照当文字回归基线 |
 | P2-8 | WSLg 非交互会话看不到窗口 | `src/lib.rs` `select_display_backend` | 从 `wsl.exe` 直接调起的会话里 X 屏幕是 `131072×1`，程序能启动并持续运行但窗口不出现在 Windows 桌面；`zenity` 对照同样看不到，属会话显示未挂载。要肉眼验证请用真实桌面终端启动，或用离屏快照 |
 | P2-9 | 未签名构建被系统拦截（Windows SmartScreen / macOS Gatekeeper） | 分发方式，不是代码 | **不是 bug**，是发布者身份 + 信誉门禁。Windows：`.exe` 没有 Authenticode 签名且带 Mark-of-the-Web（浏览器下载、解压下载的 zip、IM/邮件传输、网络盘拷贝）就弹「Microsoft Defender SmartScreen 阻止了无法识别的应用启动」；本机 `cargo` 直接产出的 exe 没有 MOTW，双击不会弹。解除：`Unblock-File .\g3data-rs.exe`、右键属性→解除锁定，或「更多信息→仍要运行」。macOS：未签名/未公证的 `.app` 带 `com.apple.quarantine` 时提示「无法验证开发者」，`xattr -d -r com.apple.quarantine g3data-rs.app` 或右键→打开。根治只有签名（Windows OV/EV 证书 + `signtool`；macOS Developer ID + `codesign`/`notarytool`）。内嵌 `.ico`/`VERSIONINFO`（P2-2）**不影响**这个判断 |
 | P2-10 | ✅ Windows 上 `convert` 被系统磁盘工具顶替（2026-12-01） | `src/vector/external.rs` `find_program` / `render` | `%SystemRoot%\System32\convert.exe` 是 FAT→NTFS 转换工具，与 ImageMagick 6 的 `convert` 同名且永远在 `PATH` 上。原实现有两处都会命中它：`find_program` 先返回该路径；即使没找到，`Command::new(name)` 的兜底又让 OS 按 `PATH` 解析一次。结果 EPS 报 “this EPS document could not be rendered. The file may be damaged…”，把“没装 Ghostscript”伪装成“文件损坏”。已改为：跳过 `%SystemRoot%`/`System32`/`SysWOW64` 下的同名程序；查找失败直接 `continue`，不再回退；错误文案先给内置渲染器原因，Windows 上没有任何转换器时追加 `winget install ArtifexSoftware.GhostScript` |
@@ -255,7 +269,8 @@ sudo apt install build-essential pkg-config clang libclang-dev \
    `xattr -d com.apple.quarantine`；双击本机 `cargo` 产物不会拦，说明拦的是下载来的副本。
 5. **原生对话框没有类型过滤、也不补后缀**（P2-13）：任何「按扩展名决定格式」的逻辑都要能在
    用户输入 `data` 时补默认后缀，并在打开侧做校验。
-6. **测试总数按平台不同**。本轮 macOS 与 Linux 均为 73 项，Windows 包含额外的专属用例，待复跑。
+6. **测试总数按平台不同**。2026-12-18 macOS 与 Linux 均为 73 项；2026-12-19 Windows 为
+   74 项（含额外的 Windows 专属用例）；WSL 的 67 项还是旧套件的结果，尚未用新依赖复测。
 7. **快照测试前置条件**：`G3DATA_SNAPSHOT_DIR` 必设；Linux 需要 Vulkan（WSL 用 lavapipe）；
    Windows 快照**不含文字**（P2-7）；系统剪贴板里不能有图片（`keys-*` 场景会跳过）。
 8. **clippy 结果随工具链变**：Rust 1.96 报过 `needless_range_loop`、1.100 报过
@@ -289,7 +304,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
 ```sh
 cargo build -r                 # 零本项目警告
 cargo test --locked -r --lib   # 按当前平台编译的用例执行
-cargo clippy -r --all-targets  # 目标零警告（2026-12-18 macOS/Linux 两种引擎均为零）
+cargo clippy -r --all-targets  # 目标零警告（2026-12-18 macOS/Linux、2026-12-19 Windows 两种引擎均为零）
 
 # 方向键准星 + 五种格式 + 菜单/对话框/Values/resize 断言；不设目录时该测试自动跳过
 G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test -r --test snapshot
@@ -301,9 +316,12 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 
 - 2026-12-09 的 Linux 复跑在 `src/window_view.rs` 报过 1 个 `needless_range_loop`（四个角点的
   `for index in 0..4`，`eeeab8e` 引入）；该循环已改成直接遍历标记，2026-12-10 与 2026-12-18 的
-  macOS/Linux 复跑均零警告（2026-12-18 同时检查默认与 `gpui-fast`）。升级工具链后仍要重跑 clippy。
+  macOS/Linux 复跑均零警告（2026-12-18 同时检查默认与 `gpui-fast`）；2026-12-19 Windows 的
+  默认引擎与 `gpui-fast` 也都通过 `cargo clippy --all-targets -- -D warnings`，release 构建零本项目
+  警告。升级工具链后仍要重跑 clippy。
 - 快照测试必须 `harness = false` 在平台主线程运行；Linux 用 WGPU 离屏渲染，macOS 用 Metal，
-  Windows 由 `tests/snapshot.rs` 自己建 `WgpuHeadlessRenderer`（P2-7）。
+  默认引擎在 Windows 由 `tests/snapshot.rs` 自己建 `WgpuHeadlessRenderer`，`gpui-fast` 用
+  GPUI Fast 平台提供的原生 `D3D11HeadlessRenderer`（P2-7）。
 - **CI 已落地**：`.github/workflows/build.yml` 在三个目标上跑「构建 + 单测 + clippy
   （`-D warnings`）」—— Linux x86-64（`runs-on: ubuntu-latest`，实际在 `buildpack-deps:focal`
   容器里构建，Ubuntu 20.04 / glibc 2.31）、Windows x86-64（`windows-latest`）、
@@ -346,7 +364,21 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 - Windows 上 `cargo build`/`clippy` 会跑 `build.rs`，需要 `rc.exe`（VS Build Tools 或 SDK 自带，
   不必在 PATH）。打包时用同一个脚本自检子系统与版本资源：`.\scripts\make-windows-app.ps1`。
-- 两个平台的 `cargo build -r` 都要求零本项目警告；本轮 Windows 与 WSL 均为 0。
+- 2026-12-19 在 Windows 11 / Rust 1.100.1 上复跑：单测 **74/74**（默认引擎与 `gpui-fast` 各一次），
+  `cargo clippy --locked --offline --all-targets -- -D warnings` 与两种引擎的 release 构建均零本项目
+  警告；两种引擎的离屏快照各 **46 张**、全部断言通过。`gpui-fast` 的 46 张中 43 张与默认引擎逐
+  字节相同，差异为 `keys-1-paste.png`、`menu-2-about.png`、`menu-2-about-2.png`
+  （1,552 / 1,902 / 1,902 个像素，最大单通道差 97 / 48 / 48）。`formats: eps loaded` 由内置
+  stet 完成，系统没有 Ghostscript；两种引擎的 Windows 快照仍无文字（P2-7）。真实桌面、打包和
+  `gpui-fast` 的真实窗口本轮未测。历史：2026-12-10 默认引擎 68/68 + 42 张（EPS 跳过）。
+- 2026-12-19 在 WSL2 / Ubuntu 24.04.2 / Rust 1.100.1 上复跑：默认引擎与 `gpui-fast` 各
+  **73/73** 单测、**46 张**离屏快照，全部断言通过；两种引擎的 clippy 与 release 构建均零本项目
+  警告。五种格式全部 `loaded`，本机 `/usr/bin/gs` 10.02.1；内置 stet 的 EPS 单测与 Ghostscript
+  回退单测都通过。两引擎只有 **8/46** 张逐字节相同，其余 38 张的像素差集中在文字区域（最少
+  1,982、最多 8,993 个像素，最大单通道差 228），布局与断言一致，原因尚未定位；不能把 WSL
+  两引擎快照当作字节基线。WSL 真实窗口未在新依赖下复测。历史：2026-12-10 旧套件 67/67 + 44 张。
+- `cargo build -r` 要求零本项目警告；Windows、WSL（2026-12-19，两种引擎）与 macOS/Linux
+  （2026-12-18）均为 0。
 
 ### 4.2 容易回退的跨平台修复
 
@@ -358,6 +390,16 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 2026-12-18 在 macOS 与 Linux X11 上复跑默认引擎与 `gpui-fast`：每个平台均为 73/73 单测、
 46 张快照、全部断言通过；两种引擎在各自平台上 45/46 逐字节相同（仅 `keys-1-paste.png` 的
 OK 按钮焦点框，1,620 像素、最大单通道差 97）。Linux 的 `format-eps` 由内置 stet 成功载入。
+2026-12-19 在 Windows 11（Rust 1.100.1）上复跑默认引擎与 `gpui-fast`：各 74/74 单测、46 张
+快照、全部断言通过；两引擎 43/46 逐字节相同（`keys-1-paste.png` 与两个 About 对话框帧有差异，
+像素数与差值见 §4.3）。Windows 的 `format-eps` 也由内置 stet 载入。Windows 的 `gpui-fast`
+快照使用 GPUI Fast 原生 `D3D11HeadlessRenderer`；`gpui_wgpu::WgpuHeadlessRenderer` 只属于
+Windows 默认引擎，不能转成另一引擎的 trait。改 `tests/snapshot.rs::headless_renderer` 时要保留
+这两个分支。
+2026-12-19 在 WSL2 / Ubuntu 24.04.2（Rust 1.100.1）上复跑默认引擎与 `gpui-fast`：各 73/73
+单测、46 张快照、全部断言通过；clippy 与 release 构建零本项目警告。两引擎只有 8/46 张逐字节
+相同，其余 38 张的像素差集中在文字区域（最大单通道差 228），与 Linux X11 的 45/46 相同不同；
+布局与断言一致，原因尚未定位。本机 gs 10.02.1，内置 stet 单测与 Ghostscript 回退单测通过。
 2026-12-10 在 macOS 上通过 67 项单元测试（44 张快照，默认与 `gpui-fast` 两种引擎）；同一天
 在 Linux X11 复跑默认引擎：67/67、44 张快照、全部断言通过。2026-12-09
 在 Linux X11（Ubuntu 20.04 / Rust 1.100.0 / Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast`
@@ -402,12 +444,22 @@ OK 按钮焦点框，1,620 像素、最大单通道差 97）。Linux 的 `format
 | Values 表列宽跟随窗口 | 快照 `values-7-width-*` 断言 y 表头在 420 px 窗口里位于 210 px、在 860 px 窗口里位于 430 px。列宽来自 `on_children_prepainted` 量到的表格实际宽度（不是 `viewport_size`），减去 `TABLE_BORDER` 后均分，低于 `COLUMN_MIN_WIDTH` 时夹住；`DataTable::scrollbar_visible(true, false)` 关掉永远用不上的横向滚动条。改回固定宽度，窗口拉宽时右半边会空着、并常驻一条横向滚动条 |
 | 取点误差用解析梯度 | `model::calc_point_error` 返回 `0.5 * \|∇V\|`（`dV/dalpha · dalpha/dp`，对数轴再乘 `ln10·V`）。竖直轴上正好等于原版「对角线 ±1 px、差值 /4」的结果（单测 `point_error_is_half_a_pixel_of_the_value_gradient` 的 0.05 / 0.625），但轴一倾斜两者就分道：y 轴 45° 时原版给出的 x 误差是 **0**（表格会印 8 位小数），反方向则高 41%。单测 `a_skewed_axis_keeps_the_error_honest`、`a_logarithmic_axis_scales_the_error_with_the_reading` 锁住这两点。改回对角线采样这两条会挂 |
 
-### 4.3 跨平台历史验证与待复测项（截至 2026-12-18）
+### 4.3 跨平台历史验证与待复测项（截至 2026-12-19）
 
 > **每个平台的数字是它自己最后一次实跑的结果**。**2026-12-18**：macOS 与 Linux X11 都按新依赖
 > 复跑默认与 `gpui-fast`，各 **73/73 + 46 帧**；两种引擎在各自平台上 45/46 逐字节相同，仅
 > `keys-1-paste.png` 差 OK 按钮外的焦点框（1,620 像素、最大单通道差 97）。Linux 的 EPS 由内置
 > stet 载入，Ghostscript 回退单测在 gs 9.50 上通过。
+>
+> **2026-12-19**：Windows 11（Rust 1.100.1）用 GPUI Kit 1.0.0 复跑默认引擎与 `gpui-fast`，各
+> **74/74 + 46 帧**；两引擎 43/46 逐字节相同，差异在 `keys-1-paste.png`、`menu-2-about.png`、
+> `menu-2-about-2.png`（1,552 / 1,902 / 1,902 个像素，最大单通道差 97 / 48 / 48）。EPS 由内置
+> stet 载入，两种引擎的 Windows 快照仍无文字；真实桌面与打包未复测。
+>
+> **2026-12-19（WSL2）**：Ubuntu 24.04.2 / Rust 1.100.1 / 12 核，默认引擎与 `gpui-fast` 各
+> **73/73 + 46 帧**，clippy 与 release 构建零本项目警告；两引擎仅 8/46 帧逐字节相同，其余 38 帧的
+> 差异集中在文字渲染（最大单通道差 228），断言全部通过、原因尚未定位。`formats: eps loaded`
+> 成功，本机 gs 10.02.1 且 Ghostscript 回退单测通过；真实窗口与打包未复测。
 >
 > 2026-12-05 的改动（Values 表列宽跟随窗口、打包只留应用本体、CI 产出 AppImage）在 Windows 与
 > WSL 上复跑过：Windows **68/68 + 42 帧**、WSL **67/67 + 44 帧**（含
@@ -469,27 +521,30 @@ OK 按钮焦点框，1,620 像素、最大单通道差 97）。Linux 的 `format
 | 后端选择 | ⏳ | 直接启动应走 Wayland；`G3DATA_DISPLAY=x11` / `wayland` 强制切换；WSLg 仍应自动走 X11 |
 | 原生文件对话框的类型过滤（P2-13） | ⏳ 已知不支持 | ashpd 的 `OpenFileRequest`/`SaveFileRequest` 支持 `.filter(FileFilter)`，但 `gpui-pre-linux` 没调用；真实 GNOME/KDE 里应确认「能看到所有文件」「保存不自动补后缀」这两个现状，应用层按扩展名兜底即可 |
 
-**WSL2 / Ubuntu 24.04（2026-12-10 复跑：Rust 1.96.0，lavapipe，12 核）**
+**WSL2 / Ubuntu 24.04.2（2026-12-19 自动测试复跑：Rust 1.100.1，12 核；真实窗口项为旧记录）**
 
 | 检查点 | 状态 | 怎么查 / 结论 |
 | --- | --- | --- |
-| 构建 + 67 项 | ✅ | `cargo test -r --lib` **67/67**（Windows 专属用例在 Linux 上不计入） |
-| 快照 44 张 | ✅ | png/jpg/pdf/svg/eps 全部 `loaded`（`gs` 10.02.1），菜单/Keys/Values/resize 断言全过，`nudge:` 方向键准星、`zoom:` 按钮等宽、`values:` 列宽跟随窗口都通过，**文字正常** |
-| clippy | ✅ | `cargo clippy -r --all-targets` 零警告（修掉 2 个 `needless_range_loop`，Rust 1.96 的 clippy 会报） |
-| SVG 文字字体 | ✅ 已修 | 修复前 `svg_text_is_drawn_with_system_fonts` 失败（无 Arial/Helvetica 时通用族解析为空）；`bind_generic_families()` 修好后通过 |
-| EPS / Ghostscript | ✅ | WSL 自带 `/usr/bin/gs`，`format-eps` 通过；这条同时验证了「外部转换器写文件 → 立刻读回内存 → 删除」的新路径 |
+| 构建 + 73 项 | ✅ | 默认与 `gpui-fast` 的 `cargo test --locked --offline -r --lib` 各 **73/73**（Windows 专属用例在 Linux 上不计入）；两种引擎的 `cargo build --locked --offline -r` 均零本项目警告（Rust 1.100.1 / GPUI Kit 1.0.0） |
+| 快照 46 张 | ✅ | 2026-12-19：默认引擎与 `gpui-fast` 各 **46 张**、全部断言通过；png/jpg/pdf/svg/eps 全部 `loaded`，`keys:` 未跳过（剪贴板无图），`nudge:`、`zoom:`、`values:` 列宽与 resize 断言全过；**文字正常**。两引擎只有 **8/46 张逐字节相同**：其余 38 张的差异集中在文字区域（主窗口帧 8,993 个像素，Values 窗口 6,827，`keys-1-paste.png` 2,343，About 两帧各 1,982；最大单通道差 228），布局与断言一致，具体原因尚未定位；不能当作两引擎的字节基线。与 Linux X11 的 45/46 相同不同 |
+| clippy | ✅ | 2026-12-19：默认与 `gpui-fast` 的 `cargo clippy --locked --offline --all-targets -- -D warnings` 均零本项目警告。历史：2026-12-10 修掉 2 个 `needless_range_loop`（Rust 1.96 的 clippy 会报） |
+| SVG 文字字体 | ✅ | 2026-12-19：`svg_text_is_drawn_with_system_fonts` 通过，快照中刻度文字正常。历史修复：此前无 Arial/Helvetica 时通用族解析为空，`bind_generic_families()` 修复后通过 |
+| EPS / Ghostscript | ✅ | 2026-12-19：两个引擎的 `formats: eps loaded` 通过，内置 stet 的 `matplotlib_eps_uses_the_offset_box_and_draws_colored_data` 通过；WSL 自带 `/usr/bin/gs` 10.02.1，`ghostscript_handles_a_job_rejected_by_stet` 通过 |
 | `%TEMP%` 不可写（P2-12） | ✅ | 内置渲染不再碰临时目录；容器里 `TMPDIR` 只读时也应能开 PDF/SVG（Linux 侧可用 `TMPDIR=/proc` 复测） |
 | `clipboard-win` 不进 Linux 构建 | ✅ | `cargo tree -i clipboard-win` 输出 “nothing to print” |
 | 真实窗口 / WSLg | 🟡 | 进程能启动并持续运行（76 线程），但非交互 `wsl.exe` 会话的 X 屏幕是 `131072×1`，窗口不出现在桌面；`zenity` 对照同样不可见 → 环境问题，见 §2.3 |
 | 文件对话框 / 截图 / F11 / 拖放 | ⏳ | 需要真实桌面会话，本轮无法验证 |
 
-**Windows 11（2026-12-10 复跑：Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621 / 200% 缩放）**
+除构建、单测、clippy、离屏快照与 EPS 单测外，本表其余条目仍是 2026-12-10 或更早的记录，
+2026-12-19 没有复测（包括只读 `TMPDIR`、`clipboard-win` 依赖检查、真实窗口和文件对话框）。
+
+**Windows 11（2026-12-19 自动测试复跑：Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621；桌面/打包项为旧记录）**
 
 | 检查点 | 状态 | 怎么查 / 结论 |
 | --- | --- | --- |
-| 当时 68 项 / 构建 | ✅ | `cargo build -r` 零警告；`cargo test -r --lib` **68/68**（含 3 个方向键准星单测、3 个 Values 列宽单测与 Windows 专属的 `the_windows_disk_utility_is_never_used_as_imagemagick`）。2026-12-10 按 §4.1 全量复跑 |
-| clippy | ✅ | 零警告。修掉 `clipboard_image.rs` 的 `clippy::manual_find`（只在 Windows 编译，Linux 看不到） |
-| 离屏快照 | 🟡 | 已加 Windows dev-dependency 与 `headless_renderer()`，**42 张** PNG、全部断言通过（`nudge: …`、`zoom: the - and + buttons are both 26x23`、`values: the columns follow the window width (210px -> 430px)`、五种格式、菜单/Values/resize）；**PNG 无文字**（P2-7），EPS 因无 Ghostscript 跳过（Linux 是 44 张） |
+| 单测 / 构建 | ✅ | 2026-12-19：默认与 `gpui-fast` 的 `cargo build --locked --offline -r` 均零本项目警告；`cargo test --locked --offline -r --lib` 两种引擎各 **74/74**（含 3 个方向键准星单测、3 个 Values 列宽单测与 Windows 专属的 `the_windows_disk_utility_is_never_used_as_imagemagick`）。历史：2026-12-10 为 68/68 |
+| clippy | ✅ | 2026-12-19：默认与 `gpui-fast` 的 `cargo clippy --locked --offline --all-targets -- -D warnings` 均零警告。历史：修掉 `clipboard_image.rs` 的 `clippy::manual_find`（只在 Windows 编译，Linux 看不到） |
+| 离屏快照 | ✅ | 2026-12-19：默认引擎（WGPU）与 `gpui-fast`（原生 D3D11）各 **46 张** PNG、全部断言通过；五种格式均 `loaded`（EPS 由内置 stet 载入），`keys:` 加速键、`nudge:` 方向键准星、`zoom:` 按钮等宽、`values:` 列宽/resize 断言全过。两种引擎 43/46 逐字节相同，差异为 `keys-1-paste.png` 与两个 About 帧（1,552 / 1,902 / 1,902 个像素，最大单通道差 97 / 48 / 48）。**PNG 无文字**（P2-7）。历史：2026-12-10 默认引擎 42 张、EPS 因无 Ghostscript 跳过 |
 | 菜单加速键 | ✅ | 真实窗口 File 菜单为 `File / View / Help`，无 `Win+…`；Linux 快照里 `Ctrl+O`、`Ctrl+Shift+V`、`Ctrl+Shift+C` 显示正常 |
 | 原生文件对话框 / 默认目录 | ⏳ | 未点开面板（自动化会阻塞在模态框上）。**已知无类型过滤**（P2-13）：打开框能看到任意文件，保存框是 `All files (*.*)` 且不补后缀 |
 | 保存不带后缀（P2-13 的应用层兜底） | ⏳ | 在保存框里输入 `data`（不写 `.csv`）→ 应写出纯文本格式；输入 `data.csv` → CSV 头；`data.npy` → NumPy。这是唯一能拦住“对话框不补后缀”的地方 |
@@ -500,6 +555,9 @@ OK 按钮焦点框，1,620 像素、最大单通道差 97）。Linux 的 `format
 | P2-4 / P2-5 / P2-6 | 🟡 | 200% 缩放下窗口、文字、图形清晰（P2-5 部分验证）；中文用户名/带空格路径、125%/150%、F11、Ctrl+滚轮、拖放仍未测 |
 | 打包（P2-2） | ✅ | `.\scripts\make-windows-app.cmd`（`-NoBuild` 等参数原样透传）或 `.ps1` → `dist\g3data-rs-0.3.2-windows-x86_64\` + `.zip`（约 12.9 MB，**只含 `g3data-rs.exe`**，不带 README/PORTING/许可文本）；默认 `Restricted` 策略下 `.cmd` 可用、直接跑 `.ps1` 会被拒；`Windows GUI` 子系统；`RT_ICON`×7 / `RT_GROUP_ICON`×1 / `RT_VERSION`×1 / `RT_MANIFEST`×1 |
 | 字体 | ✅ | 默认 Segoe UI；真实窗口中文/ASCII 均正常，无方块 |
+
+本节除构建、单测、clippy 与离屏快照外的条目（菜单、原生对话框、SmartScreen、临时目录、剪贴板、
+打包、字体）仍是 2026-12-10 或更早的实机记录，本轮没有复测。
 
 **三平台共同**
 
@@ -557,7 +615,7 @@ OK 按钮焦点框，1,620 像素、最大单通道差 97）。Linux 的 `format
 
 | 位置 | 内容 |
 | --- | --- |
-| `Cargo.toml` | `gpui-kit`、`resvg`/`hayro`/`stet`、Windows `clipboard-win`、Windows `embed-resource`（构建脚本）、Windows `gpui_renderer_wgpu`（仅在测试目标，见 P2-7）、`anyhow`（测试用的 `anyhow::Result`，全平台 dev-dependency）、`[[test]] snapshot`、`strip = true`、`gpui-fast` feature |
+| `Cargo.toml` | `gpui-kit`、`resvg`/`hayro`/`stet`、Windows `clipboard-win`、Windows `embed-resource`（构建脚本）、Windows `gpui_renderer_wgpu`（仅在测试目标、默认引擎，见 P2-7；`gpui-fast` 用平台自带 D3D11 headless renderer）、`anyhow`（测试用的 `anyhow::Result`，全平台 dev-dependency）、`[[test]] snapshot`、`strip = true`、`gpui-fast` feature |
 | `build.rs` | Windows 下把 `assets/g3data.ico` 与 `VERSIONINFO` 编进可执行文件；manifest 由 `gpui` 提供，不要重复嵌入 |
 | `src/main.rs` | Windows release 使用 GUI 子系统；其余只调 `g3data_rs::run()` |
 | `src/lib.rs` | 参数解析、GPUI Kit 初始化、`select_display_backend()`、`repair_dbus_session_address()`、`bind_keys()`、开窗 |
@@ -574,7 +632,7 @@ OK 按钮焦点框，1,620 像素、最大单通道差 97）。Linux 的 `format
 | `src/values_view.rs` | Values 表格窗口、排序/格式、表格保存错误提示（同样走无过滤的保存框） |
 | `src/model.rs` | 标定/读数、`encode_export()` 按扩展名选 `.csv` / `.npy` / 纯文本——P2-13 的应用层兜底 |
 | `src/theme.rs` | GTK2 灰调配色、组件 token、字号/布局常量 |
-| `tests/snapshot.rs` | 五种格式、菜单/对话框、Values、交互与 resize 断言；`headless_renderer()` 给 Windows 补上离屏渲染器；剪贴板有图时跳过 `keys-*` |
+| `tests/snapshot.rs` | 五种格式、菜单/对话框、Values、交互与 resize 断言；`headless_renderer()` 给 Windows 默认引擎补上 WGPU 离屏渲染器，`gpui-fast` 用平台自带的原生 D3D11 headless renderer；剪贴板有图时跳过 `keys-*` |
 | [`tests/fixtures/gnuplot.eps`](tests/fixtures/gnuplot.eps) | Gnuplot 生成的 EPS 样本，用于渲染对比 |
 | `tests/fixtures/example_figure.*`、`tests/make_example_figure.py` | 快照输入与生成脚本；EPS 默认使用 stet |
 | [`benches/vector.rs`](benches/vector.rs) | 测量 PDF/SVG 加载耗时，可选输出原始 BGRA 像素 |
@@ -590,14 +648,22 @@ OK 按钮焦点框，1,620 像素、最大单通道差 97）。Linux 的 `format
 
 本轮升级后的优先事项见 §1.3。以下列出此前各平台的验证边界，日期对应当次实测，升级后仍需复核。
 
-- **macOS 与 Linux X11 已按新依赖复跑（2026-12-18）**：两者均为 73/73、快照 46 张（默认与
-  `gpui-fast` 两种引擎），两种引擎在各自平台上 45/46 逐字节相同；Linux 的 `format-eps` 由内置
-  stet 载入，Ghostscript 回退单测通过。macOS 打包与最小 `PATH` 启动于 2026-12-06 通过；
-  **WSL 已按旧套件复跑（2026-12-10）**：67/67、快照 44 张（含 EPS），只读 `TMPDIR` 下的 PDF/SVG
-  均通过；Linux 只读 `TMPDIR` 下的 PDF/SVG 于 2026-12-06 通过。仍未覆盖：Linux 真实 WM 下的
-  截图框选、F11、Ctrl+滚轮、拖放、分数缩放与原生 portal，以及 Linux 真实窗口/打包复测；
-  Windows 与 WSL 的新依赖复测尚未进行；`src/window_view.rs` 的 `needless_range_loop` 已修，
-  2026-12-18 复跑零警告。
+- **macOS、Linux X11（2026-12-18）、Windows 与 WSL（2026-12-19）均已按新依赖复跑自动测试**：
+  macOS 与 Linux 均为 73/73、快照 46 张（默认与 `gpui-fast` 两种引擎），两种引擎在各自平台上
+  45/46 逐字节相同；Linux 的 `format-eps` 由内置 stet 载入，Ghostscript 回退单测通过。macOS
+  打包与最小 `PATH` 启动于 2026-12-06 通过；Windows 的两种引擎各 74/74、46 张快照，clippy 与
+  release 构建零本项目警告；43/46 逐字节相同，`format-eps` 由内置 stet 载入，快照仍无文字。
+  **WSL** 的两种引擎各 73/73、46 张快照，clippy 与 release 构建零本项目警告；两引擎仅 8/46
+  张逐字节相同，38 张的文字像素差最大单通道 228，原因尚未定位（见下）；本机 gs 10.02.1，
+  Ghostscript 回退单测通过。历史：2026-12-10 WSL 旧套件 67/67 + 44 张（只读 `TMPDIR` 下的
+  PDF/SVG 通过），Linux 只读 `TMPDIR` 下的 PDF/SVG 于 2026-12-06 通过。仍未覆盖：Linux 真实
+  WM 下的截图框选、F11、Ctrl+滚轮、拖放、分数缩放与原生 portal，Linux/WSL 真实窗口与打包复测，
+  Windows 真实桌面与打包复测；`src/window_view.rs` 的 `needless_range_loop` 已修，2026-12-18
+  复跑零警告。
+- **WSL 两引擎快照的文字像素差（2026-12-19）**：WSL2 Ubuntu 24.04.2 上默认引擎与 `gpui-fast`
+  只有 8/46 张逐字节相同，其余 38 张的差异集中在文字字形/抗锯齿（最少 1,982、最多 8,993 个像素，
+  最大单通道差 228），布局和全部断言通过。与 Ubuntu 20.04 X11 的 45/46 相同不同，原因尚未定位；
+  不要拿 WSL 两引擎快照互相做逐字节文字基线。
 - **Wayland / 真实 GNOME/KDE**：截图、窗口恢复、全屏、剪贴板图片、拖放、分数缩放、菜单图标
   全部未实测；Xephyr 验证不能替代。
 - **原生 portal 文件对话框**：X11 下已验证 zenity 回退；原生 portal 在真实 GNOME/KDE 未复测。
@@ -607,12 +673,13 @@ OK 按钮焦点框，1,620 像素、最大单通道差 97）。Linux 的 `format
 - **极简字体**：界面字形已 ASCII 化，SVG 通用族也已绑定实有字体；系统若没有任何 GPUI
   fallback 字体（例如只有 Liberation Sans）仍会启动 panic，属上游 `text_system` 行为，
   未 bundle 字体（P2-3）。
-- **Windows**：68 项、快照断言（42 张，含方向键准星与 Values 列宽）、clippy、打包已复跑
-  （2026-12-10，§4.1 全量）；仍未覆盖：`gpui-fast`、
-  中文用户名/带空格路径（P2-4）、125%/150% 缩放与跨屏拖动（P2-5）、F11/Ctrl+滚轮/拖放
-  （P2-6）、stet 默认 EPS 及 Ghostscript 回退、原生 Open/Save 面板的交互（自动化会卡在模态框）。
+- **Windows**：2026-12-19 已复跑默认与 `gpui-fast` 的 74/74 单测、各 46 张快照、clippy 与
+  release 构建；EPS 由内置 stet 在离屏快照中载入；真实桌面与打包仍是 2026-12-10 的记录。
+  仍未覆盖：中文用户名/带空格路径（P2-4）、125%/150% 缩放与跨屏拖动（P2-5）、F11/Ctrl+滚轮/
+  拖放（P2-6）、Ghostscript 回退、真实窗口中的 stet 默认 EPS、原生 Open/Save 面板的交互
+  （自动化会卡在模态框）。
 - **Windows 离屏快照无文字**（P2-7）：断言能证明布局与交互，但像素级文字回归只能用真实窗口
-  或 macOS/Linux 的快照。
+  或 macOS/Linux X11 的快照（WSL 快照有文字，但两引擎之间有文字像素差，见上）。
 - **WSLg**：非交互 `wsl.exe` 会话的 X 屏幕无效，无法肉眼确认窗口；需要真实桌面终端再验一次
   截图、文件对话框、F11 与拖放。
 - **文件对话框没有类型过滤**（P2-13，决定不修）：三平台都只能靠应用层兜底；如果以后要给
@@ -653,4 +720,4 @@ macOS 实测使用 `tests/fixtures/gnuplot.eps`（Gnuplot）和 `tests/fixtures/
 | Matplotlib | 300 | 96.44 | 25.40 | 3.80× |
 | Matplotlib | 600 | 273.69 | 38.39 | 7.13× |
 
-六组画布尺寸相同。取 RGB 最大与最小通道差大于 42 的像素作为彩色前景，双向检查另一图的 3×3 邻域，最低覆盖率为 99.81%，5×5 邻域覆盖率均为 100%。该指标只检查彩色图形是否在邻近位置出现，不测量文字、灰度图或取点误差。Gnuplot 的字体、细线及 Matplotlib 的抗锯齿有可见差异。Linux 2026-12-18 的自动测试已覆盖内置 stet 路径：快照的 `formats: eps loaded` 通过，单测包含 `example_figure.eps` 的偏移框与彩色数据检查，以及 Ghostscript 回退用例（本机 gs 9.50）；Windows 仍需实机验证，Linux 的真实窗口人工核对也尚未复测。
+六组画布尺寸相同。取 RGB 最大与最小通道差大于 42 的像素作为彩色前景，双向检查另一图的 3×3 邻域，最低覆盖率为 99.81%，5×5 邻域覆盖率均为 100%。该指标只检查彩色图形是否在邻近位置出现，不测量文字、灰度图或取点误差。Gnuplot 的字体、细线及 Matplotlib 的抗锯齿有可见差异。Linux 2026-12-18 与 Windows 2026-12-19 的自动测试已覆盖内置 stet 路径：两种引擎的离屏快照中 `formats: eps loaded` 通过，单测包含 `example_figure.eps` 的偏移框与彩色数据检查，Linux 上的 Ghostscript 回退用例（本机 gs 9.50）通过。Windows 没有 Ghostscript，回退仍待实机；Linux 与 Windows 的真实窗口人工核对尚未复测。

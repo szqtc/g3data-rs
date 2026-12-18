@@ -2680,17 +2680,12 @@ fn start_hint() -> String {
     }
 }
 
-/// Formats the empty window advertises: everything the `image` crate decodes,
-/// plus the vector formats this machine can actually rasterise.
+/// Formats the empty window advertises.
 ///
-/// External-only mode may lack a PostScript interpreter.
+/// PostScript/EPS is always listed: stet is built in on every platform, so the
+/// format listing does not depend on external tools being installed.
 fn format_hint() -> String {
-    let mut formats = String::from("PNG / JPEG / GIF / BMP / TIFF / PDF");
-    if vector::can_render_postscript() {
-        formats.push_str(" / PostScript/EPS");
-    }
-    formats.push_str(" / SVG");
-    formats
+    "PNG / JPEG / GIF / BMP / TIFF / PDF / PostScript / EPS / SVG".to_string()
 }
 
 fn shortcut(key: &str) -> SharedString {
@@ -2899,17 +2894,13 @@ mod tests {
         assert!(hint.contains("Paste Image"), "{hint}");
     }
 
-    /// External-only mode still respects the installed converter set.
+    /// PostScript/EPS is always listed, regardless of external tools.
     #[test]
-    fn the_format_hint_follows_what_can_be_opened() {
+    fn the_format_hint_lists_every_format_with_spaces() {
         let hint = format_hint();
-        for always in ["PNG", "JPEG", "PDF", "SVG"] {
-            assert!(hint.contains(always), "{hint} is missing {always}");
-        }
         assert_eq!(
-            hint.contains("PostScript/EPS"),
-            vector::can_render_postscript(),
-            "{hint}"
+            hint,
+            "PNG / JPEG / GIF / BMP / TIFF / PDF / PostScript / EPS / SVG"
         );
     }
 }

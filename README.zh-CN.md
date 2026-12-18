@@ -71,16 +71,24 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 | macOS（Apple Silicon，Rust 1.100） | ✅ 零警告；两种引擎的 `cargo check --all-targets` 与 `cargo clippy --all-targets -- -D warnings` 均通过（2026-12-18） | ✅ **73/73** + 离屏快照 46 张，默认引擎与 `gpui-fast` 均通过（2026-12-18） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认（2026-12-10） | ✅ `make-macOS-app.sh` |
 | Linux X11（Rust 1.100） | ✅ 零警告；两种引擎的 `cargo check --all-targets` 与 `cargo clippy --all-targets -- -D warnings` 均通过（2026-12-18） | ✅ **73/73** + 离屏快照 46 张，默认引擎与 `gpui-fast` 均通过（2026-12-18；Ubuntu 20.04、Ghostscript 9.50） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证（2026-12-09） | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
-| WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **67/67** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
-| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **68/68** + 离屏快照 42 张（2026-12-10 复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
+| WSL2 / Ubuntu 24.04.2（Rust 1.100.1） | ✅ 零警告；两种引擎的 `cargo clippy --all-targets -- -D warnings` 均通过（2026-12-19） | ✅ **73/73** + 离屏快照 46 张，默认引擎与 `gpui-fast` 均通过（2026-12-19；含 EPS） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（旧记录，见下） | — |
+| Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告；两种引擎的 `cargo clippy --all-targets -- -D warnings` 均通过（2026-12-19） | ✅ **74/74** + 离屏快照 46 张，默认引擎与 `gpui-fast` 均通过（2026-12-19；EPS 由内置 stet 载入） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
 
-2026-12-18 的 macOS 与 Linux 自动测试都在 GPUI Kit 1.0.0 上完成。两个平台上的两种引擎都通过
-73/73 单元测试并生成 46 张快照；各平台上 `gpui-fast` 的 46 张中有 45 张与默认引擎逐字节相同，
-`keys-1-paste.png` 只在对话框 OK 按钮外的蓝色焦点框上不同：默认引擎画，`gpui-fast` 不画
-（1,620 个像素，最大单通道差 97）。Linux 快照中的 EPS 由内置 stet 渲染器载入，单元测试也覆盖了
-本机 gs 9.50 的 Ghostscript 回退。除 macOS 各行以及 Linux 的构建与自动化测试项外，其余条目仍是
+2026-12-18 的 macOS、Linux，以及 2026-12-19 的 Windows、WSL 自动测试都在 GPUI Kit 1.0.0 上完成。
+四个环境上的两种引擎都通过单元测试并各生成 46 张快照：macOS、Linux 与 WSL 各 73/73，Windows
+74/74（多一个 Windows 专属用例）。macOS 与 Linux 上 `gpui-fast` 的 46 张中有 45 张与默认引擎
+逐字节相同，`keys-1-paste.png` 只在对话框 OK 按钮外的蓝色焦点框上不同：默认引擎画，`gpui-fast`
+不画（1,620 个像素，最大单通道差 97）。Windows 上两种引擎 43/46 张逐字节相同；
+`keys-1-paste.png` 与两个 About 对话框帧（`menu-2-about.png`、`menu-2-about-2.png`）不同，
+分别有 1,552 / 1,902 / 1,902 个像素不同，最大单通道差 97 / 48 / 48，全部断言仍通过。
+WSL 上两种引擎只有 8/46 张逐字节相同；其余 38 张的像素差集中在文字区域（最多 8,993 个像素，
+最大单通道差 228），布局与所有交互断言仍一致，具体原因尚未定位。WSL 用 Rust 1.100.1 复测，
+本机有 Ghostscript 10.02.1：内置 stet 的 EPS 单测和 Ghostscript 回退单测都通过，两个引擎的
+`formats: eps loaded` 也都成功。Windows 快照由内置 stet 渲染器载入 EPS；Linux 快照中的 EPS
+也由 stet 载入，单元测试覆盖了本机 gs 9.50 的 Ghostscript 回退。Windows 两种引擎的离屏 PNG
+仍没有文字。除 macOS 各行以及 Linux、Windows、WSL 的构建和自动化测试项外，其余条目仍是
 2026-12-10 的检查（Linux 桌面项：2026-12-09），早于 GPUI Kit 1.0.0 升级和内置 EPS 渲染器。
-WSL 和 Windows 仍需用新依赖复测，Linux 的真实窗口与打包也尚未复测；本轮没有重新打包或验证
+Linux/WSL 的真实窗口、Windows 的真实桌面和打包均未在新依赖上复测，本轮没有重新打包或验证
 发布产物。
 
 测试项数因平台而异。Windows 额外检查系统磁盘工具 `convert.exe` 不会被误当作 ImageMagick。
@@ -385,7 +393,8 @@ sudo dnf install ghostscript      # Fedora
 
 Windows 上装完 Ghostscript 不用手动配 `PATH`：程序会在 `%ProgramFiles%\gs\*\bin` 里找
 `gswin64c.exe` / `gswin32c.exe`（PATH 里的 `gs.exe` 也接受）。
-空窗口默认列出 PostScript/EPS。仅在强制外部渲染时，是否列出取决于本机安装的工具。
+空窗口始终列出 PostScript / EPS。内置 stet 渲染器不依赖 Ghostscript；
+`G3DATA_VECTOR=external` 只改变实际加载时使用的渲染路径。
 
 细节：
 
@@ -706,10 +715,15 @@ cargo run --release --features gpui-fast      # 直接用
 `G3DATA_SNAPSHOT_DIR=… cargo test -r --features gpui-fast --test snapshot`。最近的结果：
 macOS 与 Linux 2026-12-18 均为 73/73，46 张快照全部通过；各平台上 45 张与默认引擎逐字节相同，
 `keys-1-paste.png` 只有对话框 OK 按钮外的蓝色焦点框不同（默认引擎画，`gpui-fast` 不画）。
-此前的 2026-12-10 macOS 为 67/67，44 张快照与默认引擎逐字节相同；Linux X11 2026-12-09 的
-`gpui-fast` 为 65/65 + 44 张，其中 About 两帧各差 1 个像素（单通道差 1）、其余 42 张逐字节相同。
-2026-12-06 有一次冷跑在全部断言通过后退出时 SIGSEGV，之后复跑均正常。CI 不覆盖这套引擎，
-Windows / WSL 也未测。
+Windows 2026-12-19 为 74/74，46 张快照全部通过；43 张与默认引擎逐字节相同，差异是
+`keys-1-paste.png` 与两个 About 对话框帧（1,552 / 1,902 / 1,902 个像素，最大单通道差
+97 / 48 / 48）。WSL 2026-12-19 为 73/73，46 张快照全部通过；但两引擎只有 8 张逐字节相同，
+其余 38 张有文字渲染差异（最大单通道差 228，原因尚未定位）。此前的 2026-12-10 macOS 为 67/67，
+44 张快照与默认引擎逐字节相同；Linux X11 2026-12-09 的 `gpui-fast` 为 65/65 + 44 张，其中
+About 两帧各差 1 个像素（单通道差 1）、其余 42 张逐字节相同。2026-12-06 有一次冷跑在全部断言
+通过后退出时 SIGSEGV，之后复跑均正常。CI 不覆盖这套引擎；macOS、Linux X11、Windows、WSL
+四个环境均已实跑（WSL 为 Ubuntu 24.04.2 / Rust 1.100.1）。Windows 已于 2026-12-19 用默认引擎
+的 WGPU 与 `gpui-fast` 原生的 D3D11 离屏渲染器各跑通 46 张。
 
 安装 NumPy 和 Matplotlib 后，可在项目根目录运行下列命令重新生成五份 Matplotlib 样本。
 脚本始终写入 `tests/fixtures/`，不会改动独立的 `gnuplot.eps`。

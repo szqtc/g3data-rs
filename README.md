@@ -77,19 +77,29 @@ version is still 0.3.2. See [Unreleased changes](CHANGELOG.md#unreleased) and th
 | macOS (Apple Silicon, Rust 1.100) | ✅ no warnings; `cargo check --all-targets` and `cargo clippy --all-targets -- -D warnings` clean for both engines (2026-12-18) | ✅ **73/73** + 46 snapshots, default engine and `gpui-fast` (2026-12-18) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine (2026-12-10) | ✅ `make-macOS-app.sh` |
 | Linux X11 (Rust 1.100) | ✅ no warnings; `cargo check --all-targets` and `cargo clippy --all-targets -- -D warnings` clean for both engines (2026-12-18) | ✅ **73/73** + 46 snapshots, default engine and `gpui-fast` (2026-12-18; Ubuntu 20.04, Ghostscript 9.50) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified (2026-12-09) | ✅ `make-linux-app.sh` |
 | Linux Wayland | builds (`libwayland-dev`) | ⏳ never run inside a Wayland session | ⏳ full screen, drag and drop, fractional scaling and portal dialogs untested | ⏳ same as X11 |
-| WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **67/67** + 44 snapshots (2026-12-10, including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
-| Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **68/68** + 42 snapshots (2026-12-10; EPS skipped without Ghostscript) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
+| WSL2 / Ubuntu 24.04.2 (Rust 1.100.1) | ✅ no warnings; `cargo clippy --all-targets -- -D warnings` clean for both engines (2026-12-19) | ✅ **73/73** + 46 snapshots, default engine and `gpui-fast` (2026-12-19; including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (earlier record, see below) | — |
+| Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings; `cargo clippy --all-targets -- -D warnings` clean for both engines (2026-12-19) | ✅ **74/74** + 46 snapshots, default engine and `gpui-fast` (2026-12-19; EPS loaded by the built-in stet renderer) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
 
-The macOS and Linux automated runs dated 2026-12-18 were on GPUI Kit 1.0.0. On both platforms each
-engine passed 73/73 unit tests and produced 46 snapshots; 45 of the 46 `gpui-fast` frames are
-byte-identical to the default engine, and `keys-1-paste.png` differs only in the blue focus ring
-around the dialog's OK button, which `gpui-fast` does not draw (1,620 pixels, maximum channel
-difference 97). The Linux snapshots loaded EPS through the built-in stet renderer, and the unit
-suite exercised the Ghostscript fallback against gs 9.50. Except for the macOS rows and the Linux
-build and automated-test entries, the remaining entries are the 2026-12-10 checks (Linux desktop
-checks: 2026-12-09) and predate the GPUI Kit 1.0.0 upgrade and the built-in EPS renderer. WSL and
-Windows still need validation with the new dependencies, as do the Linux real-window and packaging
-checks; release packages have not been rebuilt or verified for this revision.
+The macOS and Linux automated runs dated 2026-12-18 and the Windows and WSL runs dated 2026-12-19
+were on GPUI Kit 1.0.0. On all four environments both engines passed their unit tests and produced
+46 snapshots: 73/73 on macOS, Linux and WSL, and 74/74 on Windows (one extra Windows-only test).
+On macOS and Linux 45 of the 46 `gpui-fast` frames are byte-identical to the default engine, and
+`keys-1-paste.png` differs only in the blue focus ring around the dialog's OK button, which
+`gpui-fast` does not draw (1,620 pixels, maximum channel difference 97). On Windows 43 of the 46
+frames are byte-identical; `keys-1-paste.png` and the two About-dialog frames
+(`menu-2-about.png`, `menu-2-about-2.png`) differ in 1,552 / 1,902 / 1,902 pixels, with maximum
+channel differences of 97 / 48 / 48, and all assertions still pass. On WSL only 8 of the 46 frames
+are byte-identical; the other 38 differ mainly in text rendering (up to 8,993 pixels and a maximum
+single-channel difference of 228), while layout and all interaction assertions still pass. The
+cause has not been located. WSL ran with Rust 1.100.1 and Ghostscript 10.02.1; the built-in stet
+EPS tests and the Ghostscript fallback test both passed, and both engines loaded EPS. Windows
+loaded EPS through the built-in stet renderer, as Linux did, and the Linux unit suite exercised
+the Ghostscript fallback against gs 9.50. Offscreen PNGs from both Windows engines still contain
+no text. Except for the macOS rows and the Linux, Windows and WSL build and automated-test entries,
+the remaining entries are the 2026-12-10 checks (Linux desktop checks: 2026-12-09) and predate the
+GPUI Kit 1.0.0 upgrade and the built-in EPS renderer. Linux/WSL real-window checks, Windows
+real-desktop checks and packaging have not been retested on the new dependencies; release
+packages have not been rebuilt or verified for this revision.
 
 Test counts vary by platform. Windows has an extra check that the system disk utility
 `convert.exe` cannot be selected as ImageMagick.
@@ -436,7 +446,8 @@ sudo dnf install ghostscript      # Fedora
 
 After installing Ghostscript on Windows there is no need to touch `PATH`: the program looks for
 `gswin64c.exe` / `gswin32c.exe` in `%ProgramFiles%\gs\*\bin` (and accepts a `gs.exe` on `PATH`).
-The empty window lists PostScript/EPS by default. In external-only mode the listing depends on the installed tools.
+The empty window always lists PostScript / EPS. The built-in stet renderer does not need
+Ghostscript; `G3DATA_VECTOR=external` only changes the rendering path used when loading a document.
 
 Details:
 
@@ -838,12 +849,19 @@ The engine switch is a feature flag, so the same commands exercise the same code
 gpui-fast --test snapshot`. On macOS and Linux (2026-12-18) 73/73 and all 46 snapshots passed;
 on each platform 45 frames were byte-identical to the default engine and `keys-1-paste.png`
 differed only in the blue focus ring around the dialog's OK button (the default engine draws it,
-`gpui-fast` does not). Earlier runs: on 2026-12-10, 67/67 and 44 snapshots passed and were
-byte-identical; on Linux X11 (2026-12-09) 65/65 + 44 passed, with the two About-dialog frames
-differing from the default engine by one pixel each (a single channel step) and the other 42
-byte-identical. One cold Linux snapshot run (2026-12-06) ended with a SIGSEGV during exit after
-all assertions had passed; subsequent runs exited cleanly. CI does not cover this engine, and
-Windows / WSL are untested for it.
+`gpui-fast` does not). On Windows (2026-12-19) 74/74 and all 46 snapshots passed; 43 frames were
+byte-identical, and `keys-1-paste.png` plus the two About-dialog frames differed in
+1,552 / 1,902 / 1,902 pixels with maximum channel differences of 97 / 48 / 48. The Windows runs
+use the WGPU headless renderer for the default engine and `gpui-fast`'s native Direct3D 11
+headless renderer for the alternative engine. On WSL (2026-12-19, Rust 1.100.1) 73/73 and all 46
+snapshots passed for both engines. Only 8 of the 46 frames are byte-identical between the engines;
+the other 38 differ mainly in text rendering (maximum single-channel difference 228), so the WSL
+output is not a cross-engine text-pixel baseline. Earlier runs: on 2026-12-10, 67/67 and 44
+snapshots passed and were byte-identical; on Linux X11 (2026-12-09) 65/65 + 44 passed, with the
+two About-dialog frames differing from the default engine by one pixel each (a single channel
+step) and the other 42 byte-identical. One cold Linux snapshot run (2026-12-06) ended with a
+SIGSEGV during exit after all assertions had passed; subsequent runs exited cleanly. CI does not
+cover this engine; all four environments have now been run.
 
 To regenerate the five Matplotlib fixtures, run the following from the crate root with NumPy
 and Matplotlib installed. The script always writes to `tests/fixtures/` and leaves

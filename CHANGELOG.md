@@ -33,9 +33,28 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 - An EPS interpreter error can leave a partially drawn graph. The viewer checks the
   interpreter's recorded error and tries an external converter before displaying the graph.
+- The empty-window format hint now writes `PostScript / EPS` with spaces around the slash and
+  always lists it. With stet built in, the hint no longer probes for Ghostscript/ImageMagick
+  just to decide whether to show the PostScript/EPS entry.
+- Windows snapshot tests now use GPUI Fast's native Direct3D 11 headless renderer when the
+  `gpui-fast` feature is enabled, instead of passing the default engine's WGPU renderer to the
+  other engine's incompatible `PlatformHeadlessRenderer` trait. Both 46-frame suites run again.
 
 ### Documentation
 
+- Both READMEs and PORTING.md record the 2026-12-19 Windows rerun on GPUI Kit 1.0.0: both engines
+  passed 74/74 unit tests and produced 46 snapshots, with clippy and release builds clean. EPS was
+  loaded by the built-in stet renderer. On Windows 43/46 frames are byte-identical between the two
+  engines; `keys-1-paste.png`, `menu-2-about.png`, and `menu-2-about-2.png` differ in
+  1,552 / 1,902 / 1,902 pixels (maximum channel differences 97 / 48 / 48). The Windows headless
+  PNGs still contain no text; real-desktop and packaging results remain the earlier records.
+- Both READMEs and PORTING.md record the 2026-12-19 WSL2 / Ubuntu 24.04.2 rerun on Rust 1.100.1:
+  both engines passed 73/73 unit tests and produced 46 snapshots each, with clippy and release
+  builds clean. The built-in stet EPS test and the Ghostscript 10.02.1 fallback test passed.
+  Only 8/46 frames are byte-identical between the two WSL engines; the other 38 differ mainly in
+  text glyph rendering (up to 8,993 pixels, maximum single-channel difference 228), while every
+  assertion still passes. The cause is not yet identified; WSL real-window and packaging checks
+  remain on the earlier records.
 - Both READMEs and PORTING.md record the 2026-12-18 macOS and Linux reruns of the restructured
   suite. Each platform passed 73/73 unit tests and produced 46 snapshots on both the default
   engine and `gpui-fast`, with `cargo check --all-targets` and Clippy (`-D warnings`) clean for

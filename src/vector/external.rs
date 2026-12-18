@@ -5,16 +5,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub(super) fn can_render_postscript() -> bool {
-    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *AVAILABLE.get_or_init(|| {
-        let path = converter_path();
-        PS_CONVERTERS
-            .iter()
-            .any(|converter| find_program(converter.program, path.as_os_str()).is_some())
-    })
-}
-
 struct Converter {
     program: &'static str,
     /// `{in}`, `{out}`, `{stem}`, `{dpi}` and `{svg_width}` are replaced with
