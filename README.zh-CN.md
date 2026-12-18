@@ -63,27 +63,22 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 
 ## 平台支持状态
 
-### 当前开发版（2026-12-18）
-
-当前工作区已升级到 GPUI Kit 1.0.0，软件包版本仍为 0.3.2。详见
-[未发布变更](CHANGELOG.md#unreleased)和[开发交接](PORTING.md)。
-
-- macOS Apple Silicon、Rust 1.100.0 下，默认引擎通过 73 项单元测试，Metal 离屏测试生成
-  46 张快照。默认引擎和 `gpui-fast` 均通过全目标编译检查，本轮仅默认引擎跑了完整测试。
-- Linux、WSL 和 Windows 待用新依赖复测。本轮没有重新打包或验证发布产物。
-
-### 历史平台验证（2026-12-10）
-
-下表记录升级 GPUI Kit 1.0 和内置 EPS 渲染器之前的结果。Linux X11 桌面交互验证来自
-12 月 9 日，Wayland 仍需真实桌面验证。
+当前工作区已升级到 GPUI Kit 1.0.0，内置 PDF、SVG、PS 和 EPS 渲染；软件包版本仍为 0.3.2。
+详见[未发布变更](CHANGELOG.md#unreleased)和[开发交接](PORTING.md)。
 
 | 平台 | 构建 | 自动化测试 | 界面 / 运行 | 打包 |
 | --- | --- | --- | --- | --- |
-| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告 | ✅ **67/67** + 离屏快照 44 张（2026-12-10） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认 | ✅ `make-macOS-app.sh` |
+| macOS（Apple Silicon，Rust 1.100） | ✅ 零警告；两种引擎的 `cargo check --all-targets` 与 `cargo clippy --all-targets -- -D warnings` 均通过（2026-12-18） | ✅ **73/73** + 离屏快照 46 张，默认引擎与 `gpui-fast` 均通过（2026-12-18） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认（2026-12-10） | ✅ `make-macOS-app.sh` |
 | Linux X11（Rust 1.100） | ✅ 零警告（2026-12-10） | ✅ **67/67** + 离屏快照 44 张（2026-12-10 复跑；Ubuntu 20.04、Ghostscript 9.50） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证（2026-12-09） | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
 | WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **67/67** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
 | Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **68/68** + 离屏快照 42 张（2026-12-10 复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
+
+2026-12-18 的 macOS 自动测试是唯一在 GPUI Kit 1.0.0 上的一轮。两种引擎都通过 73/73 单元测试
+并生成 46 张快照；`gpui-fast` 的 46 张中有 45 张与默认引擎逐字节相同，`keys-1-paste.png` 只在
+对话框 OK 按钮外的蓝色焦点框上不同：默认引擎画，`gpui-fast` 不画。该行的其余项以及 Linux、
+WSL、Windows 各行是 2026-12-10 的检查（Linux 桌面项：2026-12-09），早于 GPUI Kit 1.0.0 升级和
+内置 EPS 渲染器。Linux、WSL 和 Windows 仍需用新依赖复测；本轮没有重新打包或验证发布产物。
 
 测试项数因平台而异。Windows 额外检查系统磁盘工具 `convert.exe` 不会被误当作 ImageMagick。
 
@@ -686,12 +681,12 @@ Vulkan（WSL 里是 lavapipe）；**系统剪贴板里不要放图片**——`ke
 提示」来证明快捷键到了处理函数，剪贴板里已有图时该场景会打印 `keys: skipped` 并跳过。
 
 它依次渲染空窗口、带图片的窗口、三份菜单、About/错误对话框、方向键准星、五种输入格式
-（PNG / JPEG / PDF / SVG / EPS）、Values 表格窗口，以及把同一个
-表格窗口拉到 420 px 和 860 px 宽的两帧，并断言
+（PNG / JPEG / PDF / SVG / EPS）、Values 表格窗口、在 Values 里选中一行后的主窗口（另存一张
+标记的放大裁剪），以及把同一个表格窗口拉到 420 px 和 860 px 宽的两帧，并断言
 「Help > About 打开对话框」「Ctrl/⌘+Shift+V 触发粘贴动作」「View 打开表格窗口」「每种格式
 都能打开、不弹错误对话框」「View zoom 的 `-` 和 `+` 两个按钮一样大」「按方向键出现准星、
-`空格`/`回车` 在准星处落点、移动鼠标后准星消失」「表格的两列跟着窗口宽度走」，以及连续 resize
-后固定元素不移动。
+`空格`/`回车` 在准星处落点、移动鼠标后准星消失」「选中一行后该点画出双圆环，且不遮住测量
+像素」「表格的两列跟着窗口宽度走」，以及连续 resize 后固定元素不移动。
 Windows 上这些断言同样全部通过，但 PNG 里**没有文字**（见上文「已知限制」第 3 条），所以它
 不能当 Windows 的文字回归基线。
 
@@ -704,7 +699,9 @@ cargo run --release --features gpui-fast      # 直接用
 
 引擎只是 feature flag，同一套命令跑同一份代码：`cargo test -r --features gpui-fast --lib` 与
 `G3DATA_SNAPSHOT_DIR=… cargo test -r --features gpui-fast --test snapshot`。最近的结果：
-macOS 67/67（2026-12-10），44 张快照与默认引擎逐字节相同；Linux X11 2026-12-09 的
+macOS 2026-12-18 为 73/73，46 张快照全部通过；其中 45 张与默认引擎逐字节相同，
+`keys-1-paste.png` 只有对话框 OK 按钮外的蓝色焦点框不同（默认引擎画，`gpui-fast` 不画）。
+2026-12-10 的 macOS 为 67/67，44 张快照与默认引擎逐字节相同；Linux X11 2026-12-09 的
 `gpui-fast` 为 65/65 + 44 张，其中 About 两帧各差 1 个像素（单通道差 1）、其余 42 张逐字节相同。
 2026-12-06 有一次冷跑在全部断言通过后退出时 SIGSEGV，之后 6 次及 2026-12-09 的复跑均正常。
 CI 不覆盖这套引擎，Windows / WSL 也未测。

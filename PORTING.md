@@ -12,13 +12,16 @@
 
 | 范围 | 结果 | 边界 |
 | --- | --- | --- |
-| macOS arm64，Rust 1.100.0 | 默认引擎 73 项单测通过，Metal 离屏测试生成 46 张快照 | 覆盖五种图像格式、方向键取点、Values 开关及列宽、窗口缩放。未复测真实桌面和打包产物 |
-| 编译与静态检查 | 默认引擎和 `gpui-fast` 都通过 `cargo check --locked --all-targets`。默认引擎通过 Clippy 严格检查 | `gpui-fast` 本轮只做编译检查。`cargo fmt --check` 的差异见 §4.1 |
+| macOS arm64，Rust 1.100.0 | 默认引擎与 `gpui-fast` 均通过 73/73 单测，Metal 离屏测试各生成 46 张快照、全部断言通过 | 两种引擎的 46 张中 45 张逐字节相同；`keys-1-paste.png` 的 OK 按钮蓝色焦点框只有默认引擎绘制，未定位原因。覆盖五种图像格式、方向键取点、Values 开关、行选中高亮及列宽、窗口缩放。未复测真实桌面和打包产物 |
+| 编译与静态检查 | 默认引擎与 `gpui-fast` 都通过 `cargo check --locked --all-targets` 和 `cargo clippy --locked --all-targets -- -D warnings` | `cargo fmt --check` 的差异见 §4.1 |
 | 矢量图加载 | PDF、SVG 六组 BGRA 与旧路径逐字节一致。EPS 两个样本、三档 DPI 均成功，Ghostscript 回退用例通过 | 文末有基准数据和测量口径。EPS 字体与抗锯齿有差异，无法据此推断所有 PS 文件兼容 |
 | Linux、WSL、Windows | 等待新依赖复测 | §1.4 和 §4.3 保留升级前的记录，不能当作本轮验收结果 |
 
 目录重组后复跑了 73 项单测、Metal 离屏测试、Clippy 和两组基准。与重组前的本机输出逐字节对照，
-46 张界面快照、6 份 PDF/SVG 原始 BGRA 和 12 张 EPS 对照 PNG 均一致。基准复核使用以下命令，
+46 张界面快照、6 份 PDF/SVG 原始 BGRA 和 12 张 EPS 对照 PNG 均一致。之后又用
+`--features gpui-fast` 跑完同一套单测和 46 张快照：73/73 通过，45 张与默认引擎逐字节相同，
+只有 `keys-1-paste.png` 缺少 OK 按钮外的蓝色焦点框（在 1880×1580 帧上差 1,620 个像素、
+最大单通道差 97，位置为 x 1278–1359、y 378–445）。基准复核使用以下命令，
 其中 EPS 基准需要 PATH 中的 `gs`。两个目录参数用于保存对照文件。
 
 ```sh
@@ -34,6 +37,8 @@ cargo check --locked --all-targets --features gpui-fast
 cargo clippy --locked --all-targets -- -D warnings
 unset G3DATA_VECTOR
 G3DATA_SNAPSHOT_DIR="$(mktemp -d)" cargo test --locked \
+  --config 'profile.test.package."*".opt-level=0' --config 'profile.test.debug=0'
+G3DATA_SNAPSHOT_DIR="$(mktemp -d)" cargo test --locked --features gpui-fast \
   --config 'profile.test.package."*".opt-level=0' --config 'profile.test.debug=0'
 ```
 
@@ -133,7 +138,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
   只有 `src/file_dialog.rs` 这条 zenity/kdialog 分支能加 `--file-filter`。
 - **SVG 文字要有一款「通用族」字体**。`fontdb` 的 `sans-serif`/`serif`/`monospace` 默认是三个
   字符串常量，系统里没有同名族时整段 `<text>` 会被静默丢弃（WSL 只有 DejaVu + Liberation，
-  没有 Arial/Helvetica，原实现因此渲染出空图）。`vector.rs` 的 `bind_generic_families()` 现在把
+  没有 Arial/Helvetica，原实现因此渲染出空图）。`src/vector/svg.rs` 的 `bind_generic_families()` 现在把
   三个通用族绑定到实际装有的字体，并把 `Options::font_family` 设成选中的族。
 - 文件对话框优先走 `xdg-desktop-portal`。没有 `XDG_CURRENT_DESKTOP` 的 SSH/X 转发会话里
   portal backend 常连不上显示，`file_dialog` 会直接使用已安装的 `zenity` / `kdialog`。
@@ -205,7 +210,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
 - **原生文件对话框没有类型过滤、也不补后缀**（P2-13）：保存时用户写 `data` 就会得到
   `data`（纯文本格式），写 `data.csv` 才是 CSV。不要假设对话框会帮忙补 `.csv`。
 - **`%TEMP%` 不可写时也要能干活**（P2-12）：内置 PDF/SVG 渲染已经不写临时文件；如果你改了
-  `vector.rs`，注意别再往 `std::env::temp_dir()` 写东西。
+  `src/vector/` 里的渲染代码，注意别再往 `std::env::temp_dir()` 写东西。
 
 ## 3. 仍需关注的问题
 
@@ -488,7 +493,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
   与 `values_window` 的两次改宽都成对调用；漏掉它，Values 列宽这类“跟随窗口”的断言会永远看到
   同一个宽度（这一轮踩过：先怀疑实现，实际是测试没通知窗口）。
 - **不要把“能编译”当“能用”**：本轮两个最耗时的坑（P2-10 `convert.exe`、P2-12 临时目录）都
-  只在“真实打开一个矢量文件”时才暴露，单测和构建全绿也照样中招。改完 `vector.rs` 一定要在
+  只在“真实打开一个矢量文件”时才暴露，单测和构建全绿也照样中招。改完 `src/vector/` 一定要在
   Windows 上真机开一次 PDF/EPS/SVG（命令行、`File > Open`、拖放各一次）。
 
 ### 4.4 打包与分发

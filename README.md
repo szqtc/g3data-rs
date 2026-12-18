@@ -68,29 +68,25 @@ The table uses the error estimate to choose the number of decimal places for eac
 
 ## Platform support
 
-### Current development build · 2026-12-18
-
-The working tree uses GPUI Kit 1.0.0. The package version is still 0.3.2.
-See [Unreleased changes](CHANGELOG.md#unreleased) and the [maintainer handoff](PORTING.md).
-
-- macOS Apple Silicon, Rust 1.100.0: 73 unit tests passed and the Metal harness produced
-  46 snapshots. Both the default and `gpui-fast` configurations passed `cargo check --all-targets`.
-  Only the default backend ran the full test suite this round.
-- Linux, WSL and Windows still need validation with the upgraded dependencies. Release packages
-  have not been rebuilt or verified for this revision.
-
-### Earlier platform checks · 2026-12-10
-
-The following results predate GPUI Kit 1.0 and the built-in EPS renderer. The Linux desktop
-checks date from December 9. Wayland still needs a real desktop session.
+The working tree uses GPUI Kit 1.0.0, with built-in PDF, SVG, PS and EPS rendering. The package
+version is still 0.3.2. See [Unreleased changes](CHANGELOG.md#unreleased) and the
+[maintainer handoff](PORTING.md).
 
 | Platform | Build | Automated tests | UI / runtime | Packaging |
 | --- | --- | --- | --- | --- |
-| macOS (Apple Silicon, Rust 1.100) | ✅ no warnings | ✅ **67/67** + 44 snapshots (2026-12-10) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine | ✅ `make-macOS-app.sh` |
+| macOS (Apple Silicon, Rust 1.100) | ✅ no warnings; `cargo check --all-targets` and `cargo clippy --all-targets -- -D warnings` clean for both engines (2026-12-18) | ✅ **73/73** + 46 snapshots, default engine and `gpui-fast` (2026-12-18) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine (2026-12-10) | ✅ `make-macOS-app.sh` |
 | Linux X11 (Rust 1.100) | ✅ no warnings (2026-12-10) | ✅ **67/67** + 44 snapshots (2026-12-10; Ubuntu 20.04, Ghostscript 9.50) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified (2026-12-09) | ✅ `make-linux-app.sh` |
 | Linux Wayland | builds (`libwayland-dev`) | ⏳ never run inside a Wayland session | ⏳ full screen, drag and drop, fractional scaling and portal dialogs untested | ⏳ same as X11 |
 | WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **67/67** + 44 snapshots (2026-12-10, including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
 | Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **68/68** + 42 snapshots (2026-12-10; EPS skipped without Ghostscript) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
+
+The macOS automated run dated 2026-12-18 is the only one on GPUI Kit 1.0.0. Both engines passed
+73/73 unit tests and produced 46 snapshots; 45 of the 46 `gpui-fast` frames are byte-identical to
+the default engine, and `keys-1-paste.png` differs only in the blue focus ring around the dialog's
+OK button, which `gpui-fast` does not draw. The other entries in that row, and the Linux, WSL and
+Windows rows, are the 2026-12-10 checks (Linux desktop checks: 2026-12-09) and predate the
+GPUI Kit 1.0.0 upgrade and the built-in EPS renderer. Linux, WSL and Windows still need validation
+with the new dependencies; release packages have not been rebuilt or verified for this revision.
 
 Test counts vary by platform. Windows has an extra check that the system disk utility
 `convert.exe` cannot be selected as ImageMagick.
@@ -812,12 +808,14 @@ must raise the "no image" alert; with an image already on the clipboard the scen
 
 It renders, in order: the empty window, a window with an image, the three menus, the About/error
 dialogs, the arrow-key crosshair, the five input formats (PNG / JPEG / PDF / SVG / EPS),
-the Values table window and the same table at 420 px and 860 px
+the Values table window, the graph after selecting a Values row (plus an enlarged crop of its
+marker), the same table at 420 px and 860 px
 wide, and asserts that "Help > About opens
 the dialog", "`Ctrl/⌘+Shift+V` triggers the paste action", "`View` opens the table window", "every
 format opens without raising an error dialog", "the `-` and `+` buttons under View zoom are the same
 size", "the arrow keys show a crosshair, `Space`/`Enter` drop a point at it and moving the mouse
-hides it again", "the `x`/`y` columns follow the values window as it is resized", and that the fixed
+hides it again", "selecting a row draws the double ring at its point without covering the measured
+pixel", "the `x`/`y` columns follow the values window as it is resized", and that the fixed
 chrome does not move through repeated resizes. On Windows all
 of these assertions pass as well, but the PNGs contain **no text** (see "Known limitations" item 3),
 so they cannot serve as a text baseline there.
@@ -832,12 +830,15 @@ cargo run --release --features gpui-fast      # straight from cargo
 
 The engine switch is a feature flag, so the same commands exercise the same code:
 `cargo test -r --features gpui-fast --lib` and `G3DATA_SNAPSHOT_DIR=… cargo test -r --features
-gpui-fast --test snapshot`. On macOS (2026-12-10) 67/67 and all 44 snapshots passed and were
-byte-identical to the default engine. Linux X11 with `gpui-fast` (2026-12-09) passed 65/65 + 44;
-the two About-dialog frames differed from the default engine by one pixel each (a single channel
-step) and the other 42 were byte-identical. One cold Linux snapshot run (2026-12-06) ended with a
-SIGSEGV during exit after all assertions had passed; six subsequent runs and the 2026-12-09 run
-exited cleanly. CI does not cover this engine, and Windows / WSL are untested for it.
+gpui-fast --test snapshot`. On macOS (2026-12-18) 73/73 and all 46 snapshots passed; 45 frames
+were byte-identical to the default engine and `keys-1-paste.png` differed only in the blue focus
+ring around the dialog's OK button (the default engine draws it, `gpui-fast` does not). On
+2026-12-10, 67/67 and all 44 snapshots had passed and were byte-identical. Linux X11 with
+`gpui-fast` (2026-12-09) passed 65/65 + 44; the two About-dialog frames differed from the default
+engine by one pixel each (a single channel step) and the other 42 were byte-identical. One cold
+Linux snapshot run (2026-12-06) ended with a SIGSEGV during exit after all assertions had passed;
+six subsequent runs and the 2026-12-09 run exited cleanly. CI does not cover this engine, and
+Windows / WSL are untested for it.
 
 To regenerate the five Matplotlib fixtures, run the following from the crate root with NumPy
 and Matplotlib installed. The script always writes to `tests/fixtures/` and leaves

@@ -34,6 +34,16 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 - An EPS interpreter error can leave a partially drawn graph. The viewer checks the
   interpreter's recorded error and tries an external converter before displaying the graph.
 
+### Documentation
+
+- Both READMEs and PORTING.md record the 2026-12-18 macOS rerun of the restructured suite: 73/73
+  unit tests and 46 snapshots on both the default engine and `gpui-fast`, with `cargo check
+  --all-targets` and Clippy (`-D warnings`) clean. The `gpui-fast` snapshots differ in one frame,
+  `keys-1-paste.png`, which lacks the blue focus ring around the dialog's OK button.
+- The directory layouts in both READMEs follow the new structure: `src/vector/` is split by
+  format, vector samples live in `tests/fixtures/`, and the vector/EPS benchmarks live in
+  `benches/`.
+
 ## [0.3.2] - 2026-12-10
 
 ### Changed
