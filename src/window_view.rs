@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use gpui::{
     canvas, div, point, prelude::*, px, rgb, size, transparent_black, AnyWindowHandle, App, Bounds,
@@ -125,7 +125,24 @@ struct ScrollMetrics {
 /// Everything the digitized values are computed from, so the values window can
 /// skip a rebuild when a notification was about something else (the graph
 /// window notifies on every mouse move).
-pub(crate) type ValuesKey = (Vec<(f64, f64)>, ControlPoints, bool, bool);
+#[derive(Clone)]
+pub(crate) struct ValuesKey {
+    // Rc::make_mut invalidates weak references on every edit, without
+    // keeping a second copy of the entire point list in the table.
+    points: Weak<Vec<(f64, f64)>>,
+    control: ControlPoints,
+    x_log: bool,
+    y_log: bool,
+}
+
+impl PartialEq for ValuesKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.points.ptr_eq(&other.points)
+            && self.control == other.control
+            && self.x_log == other.x_log
+            && self.y_log == other.y_log
+    }
+}
 
 pub struct G3dataView {
     doc: Option<ImageDoc>,
@@ -146,7 +163,7 @@ pub struct G3dataView {
     entry_enabled: [bool; 4],
     pending: Option<usize>,
 
-    points: Vec<(f64, f64)>,
+    points: Rc<Vec<(f64, f64)>>,
     /// Index into `points` of the point selected in the values table, which is
     /// drawn with a ring around it so a row can be found on the image.
     highlight: Option<usize>,
@@ -183,6 +200,7 @@ pub struct G3dataView {
     drag: Option<ScrollDrag>,
 
     error_message: Option<SharedString>,
+    opening_values: bool,
     /// The "Values" window opened from this one, if any. Kept so a second click
     /// on View refreshes that window instead of stacking another one. The handle
     /// names the window's `Root`; the entity is the view it wraps.
@@ -259,7 +277,7 @@ impl G3dataView {
             pending_text: Default::default(),
             entry_enabled,
             pending: None,
-            points: Vec::new(),
+            points: Rc::default(),
             highlight: None,
             ordering: PointOrdering::None,
             full_screen: false,
@@ -279,6 +297,7 @@ impl G3dataView {
             image_origin: Rc::new(Cell::new(point(px(0.), px(0.)))),
             drag: None,
             error_message: None,
+            opening_values: false,
             values_window: None,
             focus: cx.focus_handle(),
             image_focus: cx.focus_handle(),
@@ -353,7 +372,7 @@ impl G3dataView {
         self.measurement_size = (doc.width, doc.height);
         self.load_options = options.clone();
         self.doc = Some(doc);
-        self.points.clear();
+        self.points = Rc::default();
         self.highlight = None;
         self.control = ControlPoints::default();
         self.entry_enabled = [false; 4];
@@ -637,7 +656,12 @@ impl G3dataView {
 
     /// Everything `values_in` reads, for the values window's change detector.
     pub(crate) fn values_key(&self) -> ValuesKey {
-        (self.points.clone(), self.control, self.x_log, self.y_log)
+        ValuesKey {
+            points: Rc::downgrade(&self.points),
+            control: self.control,
+            x_log: self.x_log,
+            y_log: self.y_log,
+        }
     }
 
     /// The values window's contents, captured for a given ordering.
@@ -840,16 +864,27 @@ impl G3dataView {
             self.values_window = None;
         }
 
-        let graph = cx.entity();
-        let snapshot = self.snapshot_in(self.ordering);
-        match values_view::open(cx, window.window_handle(), graph, self.ordering, snapshot) {
-            Ok((handle, view)) => self.values_window = Some((handle, view)),
-            Err(error) => {
-                self.error_message =
-                    Some(format!("Could not open the values window: {error}").into());
-                cx.notify();
-            }
+        if self.opening_values {
+            return;
         }
+        self.opening_values = true;
+        let graph = cx.entity();
+        let pending = values_view::open(cx, window.window_handle(), graph);
+        cx.spawn(async move |this, cx| {
+            let result = pending.await;
+            let _ = this.update(cx, |this, cx| {
+                this.opening_values = false;
+                match result {
+                    Ok((handle, view)) => this.values_window = Some((handle, view)),
+                    Err(error) => {
+                        this.error_message =
+                            Some(format!("Could not open the values window: {error:#}").into());
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     fn do_close(&mut self, window: &mut Window) {
@@ -864,7 +899,7 @@ impl G3dataView {
         self.load_generation += 1;
         self.document_generation += 1;
         self.doc = None;
-        self.points.clear();
+        self.points = Rc::default();
         self.highlight = None;
         self.control = ControlPoints::default();
         self.entry_enabled = [false; 4];
@@ -938,13 +973,13 @@ impl G3dataView {
     // -------------------------------------------------------------点 editing
 
     fn remove_last_point(&mut self, cx: &mut Context<Self>) {
-        self.points.pop();
+        Rc::make_mut(&mut self.points).pop();
         self.clamp_highlight();
         cx.notify();
     }
 
     fn remove_all_points(&mut self, cx: &mut Context<Self>) {
-        self.points.clear();
+        self.points = Rc::default();
         self.highlight = None;
         cx.notify();
     }
@@ -974,7 +1009,7 @@ impl G3dataView {
         }
 
         let mut index = 0;
-        self.points.retain(|_| {
+        Rc::make_mut(&mut self.points).retain(|_| {
             let keep = !doomed[index];
             index += 1;
             keep
@@ -1239,7 +1274,10 @@ impl G3dataView {
                 self.pending = None;
                 self.edit_control_value(index, window, cx);
             }
-            None => self.points.push(self.measurement_position(x, y)),
+            None => {
+                let position = self.measurement_position(x, y);
+                Rc::make_mut(&mut self.points).push(position);
+            }
         }
     }
 
@@ -2138,24 +2176,14 @@ impl G3dataView {
                                     );
                                 }
                             }
-                            // The ring goes under the markers, so the red square
-                            // stays visible inside it.
-                            if let Some((x, y)) = highlight.and_then(|index| points.get(index)) {
-                                theme::paint_highlight(
-                                    window,
-                                    origin,
-                                    (*x * sx) as f32 * zoom,
-                                    (*y * sy) as f32 * zoom,
-                                );
-                            }
-                            for (x, y) in &points {
-                                theme::paint_marker(
-                                    window,
-                                    origin,
-                                    (*x * sx) as f32 * zoom,
-                                    (*y * sy) as f32 * zoom,
-                                    2,
-                                );
+                            for (index, &(x, y)) in points.iter().enumerate() {
+                                let x = (x * sx) as f32 * zoom;
+                                let y = (y * sy) as f32 * zoom;
+                                if highlight == Some(index) {
+                                    theme::paint_highlight(window, origin, x, y);
+                                } else {
+                                    theme::paint_marker(window, origin, x, y, 2);
+                                }
                             }
 
                             // While the arrow keys are nudging, the system
@@ -2655,8 +2683,7 @@ fn start_hint() -> String {
 /// Formats the empty window advertises: everything the `image` crate decodes,
 /// plus the vector formats this machine can actually rasterise.
 ///
-/// PostScript/EPS is only listed when an interpreter was found, which is why a
-/// stock Windows install does not offer it.
+/// External-only mode may lack a PostScript interpreter.
 fn format_hint() -> String {
     let mut formats = String::from("PNG / JPEG / GIF / BMP / TIFF / PDF");
     if vector::can_render_postscript() {
@@ -2782,6 +2809,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn values_key_tracks_edits_with_and_without_a_live_canvas() {
+        let mut points = Rc::new(vec![(1.0, 2.0)]);
+        let key = |points: &Rc<Vec<(f64, f64)>>| ValuesKey {
+            points: Rc::downgrade(points),
+            control: ControlPoints::default(),
+            x_log: false,
+            y_log: false,
+        };
+        let initial = key(&points);
+        assert!(initial == key(&points));
+
+        Rc::make_mut(&mut points).push((3.0, 4.0));
+        let added = key(&points);
+        assert!(initial != added);
+        let canvas = points.clone();
+        Rc::make_mut(&mut points).pop();
+        assert!(added != key(&points));
+        assert_eq!(canvas.len(), 2);
+        assert_eq!(points.len(), 1);
+    }
+
+    #[test]
     fn arrow_nudge_steps_are_visible_at_every_zoom() {
         assert_eq!(nudge_step(1.0), 1);
         assert_eq!(nudge_step(2.0), 1);
@@ -2850,8 +2899,7 @@ mod tests {
         assert!(hint.contains("Paste Image"), "{hint}");
     }
 
-    /// PostScript/EPS is only offered when this machine can rasterise it, so a
-    /// stock Windows install does not list a format it cannot open.
+    /// External-only mode still respects the installed converter set.
     #[test]
     fn the_format_hint_follows_what_can_be_opened() {
         let hint = format_hint();

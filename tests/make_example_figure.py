@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -57,9 +59,11 @@ ax.set_xlim(0, 5.5)
 ax.set_title('Errorbar upper and lower limits')
 #plt.show()
 
-fig.savefig('example_figure.jpg')
-fig.savefig('example_figure.png', transparent=True)
-fig.savefig('example_figure.pdf')
-fig.savefig('example_figure.eps')
-fig.savefig('example_figure.svg')
+fixtures = Path(__file__).resolve().parent / 'fixtures'
+fixtures.mkdir(exist_ok=True)
+fig.savefig(fixtures / 'example_figure.jpg')
+fig.savefig(fixtures / 'example_figure.png', transparent=True)
+fig.savefig(fixtures / 'example_figure.pdf')
+fig.savefig(fixtures / 'example_figure.eps')
+fig.savefig(fixtures / 'example_figure.svg')
 

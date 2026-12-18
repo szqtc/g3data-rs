@@ -12,9 +12,8 @@ points one by one — the program converts every click into a value with an affi
 exports the result.
 
 Besides bitmaps such as PNG/JPEG it can also open vector documents — **PDF, PostScript/EPS and
-SVG**: PDF and SVG are rasterised in process (nothing to install), PostScript/EPS is handed to
-Ghostscript, and the first page is rendered to a bitmap that is then calibrated and digitized like
-any other image (see "Vector graphics" below).
+SVG**. The built-in renderers turn the first page into a bitmap for calibration and digitizing
+(see "Vector graphics" below).
 
 The image does not have to come from a file: you can paste one from the clipboard, or call the
 desktop's own screen-capture tool and drag out a region, and start digitizing right away.
@@ -40,7 +39,7 @@ reasoning behind each difference see "Differences from the original" at the end.
 | Feature | Original g3data | This version |
 | --- | --- | --- |
 | Open bitmaps (PNG / JPEG / GIF / BMP / TIFF / WebP / ICO / PNM / TGA) | ✅ (depends on which GdkPixbuf loaders are installed) | ✅ |
-| Open vector documents (PDF / SVG rendered in process; PS / EPS via Ghostscript) | ❌ | ✅ |
+| Open vector documents (PDF, SVG, PS and EPS rendered in process) | ❌ | ✅ |
 | Re-render a vector page at a higher dpi when you zoom in | ❌ | ✅ |
 | Open from the command line, `-w` / `-h` / `-s` scaling | ✅ | ✅ |
 | Drag a file onto the window | ❌ | ✅ |
@@ -65,22 +64,25 @@ reasoning behind each difference see "Differences from the original" at the end.
 | Copy the values table to the clipboard (TSV) | ❌ | ✅ |
 | Native packaging (macOS `.app` / Linux AppImage / portable Windows `.exe`) | ❌ | ✅ |
 
-Two notes: the error estimate is not gone — it is simply no longer an exported column, because its
-reliable use is deciding how many decimals each value in the table deserves. And EPS/PS counts as
-"supported" because Ghostscript can handle it; without Ghostscript, opening an EPS file tells you
-what to install instead of failing silently.
+The table uses the error estimate to choose the number of decimal places for each value.
 
 ## Platform support
 
-Four environments have been tested: macOS on Apple Silicon, Linux X11, WSL2 (Ubuntu 24.04) and
-Windows 11. The table records the release checks for each platform: macOS, Linux X11, WSL and
-Windows all ran the 2026-12-10 suite. Wayland has only been prepared at the code level — there was
-no real Wayland desktop session to test on.
+### Current development build · 2026-12-18
 
-On 2026-12-10 macOS passed 67 unit tests (44 frames), Linux X11 67 (44), WSL 67 (44) and Windows
-68 (42). All assertions passed. The Linux X11 desktop checks (real window, shortcuts, clipboard
-image, fallback dialog) still date from 2026-12-09. See
-[PORTING.md](PORTING.md#42-容易回退的跨平台修复) for the remaining desktop checks.
+The working tree uses GPUI Kit 1.0.0. The package version is still 0.3.2.
+See [Unreleased changes](CHANGELOG.md#unreleased) and the [maintainer handoff](PORTING.md).
+
+- macOS Apple Silicon, Rust 1.100.0: 73 unit tests passed and the Metal harness produced
+  46 snapshots. Both the default and `gpui-fast` configurations passed `cargo check --all-targets`.
+  Only the default backend ran the full test suite this round.
+- Linux, WSL and Windows still need validation with the upgraded dependencies. Release packages
+  have not been rebuilt or verified for this revision.
+
+### Earlier platform checks · 2026-12-10
+
+The following results predate GPUI Kit 1.0 and the built-in EPS renderer. The Linux desktop
+checks date from December 9. Wayland still needs a real desktop session.
 
 | Platform | Build | Automated tests | UI / runtime | Packaging |
 | --- | --- | --- | --- | --- |
@@ -90,9 +92,8 @@ image, fallback dialog) still date from 2026-12-09. See
 | WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **67/67** + 44 snapshots (2026-12-10, including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
 | Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **68/68** + 42 snapshots (2026-12-10; EPS skipped without Ghostscript) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
 
-Why the test counts differ: `the_windows_disk_utility_is_not_used_as_imagemagick` is compiled only
-on Windows (it checks that `%SystemRoot%\System32\convert.exe` is never mistaken for ImageMagick),
-so the current suite contains 68 tests on Windows and 67 elsewhere.
+Test counts vary by platform. Windows has an extra check that the system disk utility
+`convert.exe` cannot be selected as ImageMagick.
 
 ### Platform differences
 
@@ -104,7 +105,7 @@ so the current suite contains 68 tests on Windows and 67 elsewhere.
 - The release build uses the GUI subsystem, so double-clicking never opens a console; the price is
   that `g3data-rs.exe --help` prints nothing in a terminal — use `cargo run -r -- --help` or a
   debug build when you need help output.
-- EPS/PS needs Ghostscript. The installed executables are called `gswin64c.exe` / `gswin32c.exe`
+- Ghostscript is an optional fallback for EPS/PS. On Windows it uses `gswin64c.exe` / `gswin32c.exe`
   (a `gs.exe` on `PATH` is accepted too, and `%ProgramFiles%\gs\*\bin` is searched).
 - **A downloaded portable package is blocked by SmartScreen** ("unrecognised app"): that is a
   reputation decision caused by the missing code signature, not a damaged binary. A copy you built
@@ -140,10 +141,9 @@ so the current suite contains 68 tests on Windows and 67 elsewhere.
 
 ### Known limitations
 
-1. **EPS/PS needs an external interpreter** (Ghostscript or ImageMagick). PostScript is a
-   Turing-complete language and no pure-Rust interpreter is available; PDF and SVG are unaffected
-   and work out of the box.
-2. **File dialogs cannot be restricted by extension**: GPUI Kit's (`gpui-pre`) `PathPromptOptions`
+1. **PostScript compatibility**. Some PS/EPS files need Ghostscript as a fallback, especially
+   when a document relies on interpreter-specific commands.
+2. **File dialogs cannot be restricted by extension**: GPUI Kit's (`gpui`) `PathPromptOptions`
    / `prompt_for_new_path` have no extension-filter parameter, and none of the three native
    dialogs passes one. The program therefore picks the save format from the extension (`.csv` /
    `.npy` / plain text) and validates the type when opening; saving without an extension can only
@@ -162,9 +162,9 @@ regression list live in [PORTING.md](PORTING.md) (Chinese).
 ## Building
 
 ```sh
-cd g3data-rs
+# From the directory containing Cargo.toml
 cargo build --release      # output: target/release/g3data-rs
-cargo test -r --lib        # 67 unit tests (68 on Windows; the offscreen snapshots are skipped)
+cargo test --locked -r --lib
 ```
 
 ### macOS: a double-clickable .app
@@ -190,7 +190,7 @@ symptom is `permission denied: ./scripts/make-macOS-app.sh`, and `chmod +x scrip
 Two things to know before compiling:
 
 - Xcode command-line tools are required (`xcode-select --install`). The macOS bindings are
-  generated by `gpui-pre-apple`'s build script with **cbindgen** (pure Rust), so neither libclang
+  generated by `gpui_platform_apple`'s build script with **cbindgen** (pure Rust), so neither libclang
   nor any SDK environment variable is needed.
 - gpui compiles its shaders with `metal` at build time by default; the `gpui_platform` dependency
   pulled in by `gpui-kit` enables `runtime_shaders`, which moves that to run time. That is why the
@@ -255,14 +255,14 @@ the window minimises itself to clear the view and restores afterwards.
 
 ### Windows
 
-You need Rust ≥ 1.92, the "Desktop development with C++" workload of VS 2022 Build Tools and the
+Use stable Rust (tested with 1.100.0 on macOS), the "Desktop development with C++" workload of VS 2022 Build Tools and the
 Windows SDK. `cl.exe` / `link.exe` do not have to be on `PATH`; rustc finds them by itself.
 
-- **`rc.exe`**: the resource compiler is needed in two places — `gpui-pre`'s default
+- **`rc.exe`**: the resource compiler is needed in two places — `gpui`'s default
   `windows-manifest` feature links the application manifest into `gpui.lib`, and this repository's
   `build.rs` links the icon and version information into the executable. Both find the SDK on their
   own; `rc.exe` does not have to be on `PATH`.
-- **Do not embed a second manifest**: the one from `gpui-pre` already declares asInvoker,
+- **Do not embed a second manifest**: the one from `gpui` already declares asInvoker,
   Common-Controls 6, `PerMonitorV2` DPI awareness and the Windows 10 `supportedOS` entry. A second
   manifest with the same resource name fails to link (`CVTRES: fatal error CVT1100: duplicate
   resource ... type MANIFEST`).
@@ -283,7 +283,7 @@ Windows SDK. `cl.exe` / `link.exe` do not have to be on `PATH`; rustc finds them
 - Windows has no usable region-capture chain, so `File > Capture Screen…` is **greyed out** and its
   shortcut is not bound. Take a screenshot with `Win+Shift+S` and press `Ctrl+Shift+V`; the empty
   window's hint does not mention the capture entry either.
-- PDF/SVG are rendered in process; EPS/PS needs Ghostscript. The installed executables are called
+- Ghostscript is optional for EPS/PS. The installed executables are called
   `gswin64c.exe` / `gswin32c.exe`; the program looks for them on `PATH` and in
   `%ProgramFiles%\gs\*\bin` (a `gs.exe` is accepted as well).
 - **Packaging**: `.\scripts\make-windows-app.cmd` (recommended) or
@@ -303,7 +303,7 @@ Windows SDK. `cl.exe` / `link.exe` do not have to be on `PATH`; rustc finds them
   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
   ```
 
-- **`cargo test -r --test snapshot` needs an extra dev-dependency** (`gpui-pre-wgpu` in
+- **`cargo test -r --test snapshot` needs an extra dev-dependency** (`gpui_renderer_wgpu` in
   `Cargo.toml`): GPUI's platform layer provides no offscreen renderer on Windows, so the test builds
   its own WGPU renderer. Without it the test panics with `no HeadlessRenderer configured`.
 
@@ -341,7 +341,7 @@ with:
 On macOS / Linux `build.rs` compiles to nothing: it tests the **target** platform via
 `CARGO_CFG_TARGET_OS` rather than `#[cfg(windows)]`, because a build script is compiled for the
 *host* and the latter would be false when cross-compiling. The application manifest (DPI awareness,
-Common-Controls 6) comes from `gpui-pre`; this project does **not** embed another one, because a
+Common-Controls 6) comes from `gpui`; this project does **not** embed another one, because a
 duplicate resource name fails to link.
 
 If you build an installer with Inno Setup / NSIS, those can reference `assets/g3data.ico` directly
@@ -404,14 +404,13 @@ icon theme.
 
 ## Vector graphics (PDF / PostScript / EPS / SVG)
 
-GPUI can only draw bitmaps, so a vector document has to be rasterised first. **PDF and SVG are
-rendered in process** and need nothing installed — they work out of the box on Windows:
+GPUI draws bitmaps. The built-in renderers handle PDF, SVG, PS and EPS without extra software.
 
 | Format | Renderer | External dependency |
 | --- | --- | --- |
 | PDF | built-in `hayro` (pure-Rust PDF rasteriser), first page, white background | none |
 | SVG | built-in `resvg` / `usvg` | none |
-| PS / EPS | tries `gs` → `magick` / `convert` → `sips` in order | needs `ghostscript` or `imagemagick` |
+| PS / EPS | built-in `stet` with embedded fonts | none |
 
 On Windows the `convert` entry skips the disk utility with the same name in the system directory
 (see the details below).
@@ -425,11 +424,10 @@ fall back to the external converter table below, using the first one that succee
 | PS / EPS | `gs` → `magick` / `convert` → `sips` |
 | SVG | `rsvg-convert` → `magick` / `convert` → `inkscape` |
 
-EPS/PS can only be handled by external tools: PostScript is a Turing-complete language and no usable
-pure-Rust interpreter exists.
+PostScript uses a fresh stet interpreter per document with host access disabled, a five-second interpreter deadline and a 128 MiB PostScript VM budget. The built-in raster is limited to 16,000 pixels per side and 64 million pixels overall. External converters have separate limits. Use `G3DATA_VECTOR=external` to bypass built-in renderers for comparison.
 
 ```sh
-# only needed for EPS/PS
+# Optional fallback for EPS/PS
 brew install ghostscript          # macOS
 sudo apt install ghostscript      # Debian / Ubuntu
 sudo dnf install ghostscript      # Fedora
@@ -437,9 +435,7 @@ sudo dnf install ghostscript      # Fedora
 
 After installing Ghostscript on Windows there is no need to touch `PATH`: the program looks for
 `gswin64c.exe` / `gswin32c.exe` in `%ProgramFiles%\gs\*\bin` (and accepts a `gs.exe` on `PATH`).
-The list of supported formats at the bottom of the empty window is generated from **actual
-capability**: when no PostScript interpreter is found (exactly the situation on a fresh Windows
-install) `PostScript/EPS` is not listed.
+The empty window lists PostScript/EPS by default. In external-only mode the listing depends on the installed tools.
 
 Details:
 
@@ -474,8 +470,8 @@ Details:
   reason (e.g. `could not be parsed`) followed by what external converter could be installed; if a
   converter **was installed but failed**, the file may be damaged or use unsupported features.
   Seeing only "no converter was found" means no external converter exists at all.
-- **PDF/SVG write no temporary files**: the built-in renderers encode the PNG into memory and the
-  decode happens in memory too. So PDF and SVG still open when `%TEMP%` is not writable or `/tmp`
+- **PDF/SVG write no temporary files**: the built-in renderers pass their pixel buffers directly
+  to the viewer, skipping PNG encoding and decoding. PDF and SVG still open when `%TEMP%` is not writable or `/tmp`
   is read-only in a container (this was a real bug: earlier versions wrote the PNG to the system
   temp directory, and when that failed every PDF/SVG was reported as broken while PNG/JPEG kept
   working). Only the external converters (Ghostscript, `pdftocairo`, …) still need a temp file,
@@ -644,10 +640,9 @@ A few usage details:
   the main window; `Copy table` puts the whole table (header included) on the clipboard as
   tab-separated text, which pastes into a spreadsheet or Origin as two columns with the numbers in
   the currently selected format and precision.
-- **Selecting a row outlines the corresponding point in the main window with a blue box**, so you
-  can see at a glance which part of the graph that number measured; selecting another row moves the
-  box, and deselecting, re-sorting or closing the table window removes it (the box is drawn outside
-  the small red square, so the marker itself stays visible).
+- **Select a row to locate its point on the graph.** A hollow red double ring replaces the small
+  square at the selected point. The center stays clear at every zoom level. Selecting another row
+  moves the ring. Clearing the selection, changing the sort order or closing Values restores the square.
 - **Click a row to select it; `Delete` removes that point from the main window as well** (the
   selected row is highlighted, and the button is greyed out when nothing is selected). After the
   last point is gone the window closes itself, since there is nothing left to show. The window does
@@ -757,9 +752,26 @@ following are equivalent reimplementations or added conveniences:
 
 ## Testing
 
+For repeatable performance checks, run these commands from the crate root with
+`G3DATA_VECTOR` unset. Each case has one warm-up and 11 timed loads at each of 150, 300
+and 600 DPI. See [PORTING.md](PORTING.md) for timings, sample coverage and limitations.
+
 ```sh
-cargo test -r --lib            # 67 unit tests (68 on Windows)
-cargo clippy -r --all-targets  # target: no warnings (2026-12-10: zero)
+cargo bench --locked --bench vector
+cargo bench --locked --bench eps -- target/eps-comparison
+```
+
+The EPS benchmark needs `gs` on PATH. It renders the bundled Gnuplot and Matplotlib
+samples and saves paired PNGs in `target/eps-comparison` by default. Pass another directory
+after `--` to change it. The vector benchmark only writes raw BGRA frames if you pass a directory.
+Cargo uses the bench profile by default. Add `--profile dev` before `--bench` to match the
+measurements in [PORTING.md](PORTING.md).
+
+Run the unit tests and lint checks separately.
+
+```sh
+cargo test --locked -r --lib
+cargo clippy --locked --all-targets -- -D warnings
 ```
 
 The 2026-12-09 Linux run reported one `needless_range_loop` warning in `src/window_view.rs` (the
@@ -769,11 +781,11 @@ toolchain upgrade — the lints change.
 
 Unit tests in `src/model.rs` cover affine calibration (including axes rotated by 90° and
 parallel axes), logarithmic axes, complete finite axis-value parsing, number formatting, sorting,
-and export formats. `src/vector.rs` tests vector-format detection, argument
+and export formats. `src/vector/` tests vector-format detection, argument
 substitution, converter probing, the Windows Ghostscript executable names, that a same-named disk
 utility in the Windows system directory is never taken for ImageMagick, that the first sentence of
 an error message is the built-in renderer's reason, **in-process rendering** (using the repository's
-`tests/example_figure.pdf` and a temporary SVG, checking that the resolution follows the dpi) and
+`tests/fixtures/example_figure.pdf` and a temporary SVG, checking that the resolution follows the dpi) and
 that rendering a page leaves no file in the temporary directory. `src/image_doc.rs` tests
 compositing transparency onto white and in-memory decoding (path-less images, scaling, bad data).
 `src/clipboard_image.rs` uses a hand-written 2×2 DIB to test clipboard bitmap decoding (including
@@ -792,15 +804,15 @@ nothing; the test must run with `harness = false` on the platform's main thread:
 G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test -r --test snapshot
 ```
 
-On Windows: `G3DATA_SNAPSHOT_DIR="$env:TEMP\g3shots"`. Two preconditions: Linux needs a working
+On Windows: `$env:G3DATA_SNAPSHOT_DIR="$env:TEMP\g3shots"`. Two preconditions: Linux needs a working
 Vulkan (lavapipe inside WSL); and **the system clipboard must not hold an image** — the `keys-*`
 scenario proves that the shortcut reaches the action handler by pasting an *empty* clipboard, which
 must raise the "no image" alert; with an image already on the clipboard the scenario prints
 `keys: skipped` and steps aside.
 
 It renders, in order: the empty window, a window with an image, the three menus, the About/error
-dialogs, the arrow-key crosshair, the five input formats (PNG / JPEG / PDF / SVG / EPS, the last
-needing Ghostscript on the system), the Values table window and the same table at 420 px and 860 px
+dialogs, the arrow-key crosshair, the five input formats (PNG / JPEG / PDF / SVG / EPS),
+the Values table window and the same table at 420 px and 860 px
 wide, and asserts that "Help > About opens
 the dialog", "`Ctrl/⌘+Shift+V` triggers the paste action", "`View` opens the table window", "every
 format opens without raising an error dialog", "the `-` and `+` buttons under View zoom are the same
@@ -827,12 +839,12 @@ step) and the other 42 were byte-identical. One cold Linux snapshot run (2026-12
 SIGSEGV during exit after all assertions had passed; six subsequent runs and the 2026-12-09 run
 exited cleanly. CI does not cover this engine, and Windows / WSL are untested for it.
 
-The example images `tests/example_figure.{png,jpg,pdf,svg,eps}` are generated by
-`tests/make_example_figure.py` (matplotlib); the script writes into the current directory, so run it
-from `tests/`:
+To regenerate the five Matplotlib fixtures, run the following from the crate root with NumPy
+and Matplotlib installed. The script always writes to `tests/fixtures/` and leaves
+`gnuplot.eps` untouched.
 
 ```sh
-cd tests && python3 make_example_figure.py
+python3 tests/make_example_figure.py
 ```
 
 ### Continuous integration
@@ -870,18 +882,25 @@ Gatekeeper (see "Platform differences").
 | `src/main.rs` | thin entry point: just calls `g3data_rs::run()` |
 | `src/lib.rs` | command-line parsing, GPUI startup, window and key bindings (`init()` lets tests reuse the same setup) |
 | `src/model.rs` | numeric computation and formatting (the error estimate is kept, but only to decide the table's decimals; includes the txt/csv/npy export and unit tests) |
-| `src/image_doc.rs` | image decoding and proportional scaling (file and in-memory entry points; a vector page is decoded from the rendered PNG **bytes**, never written to disk) |
+| `src/image_doc.rs` | image decoding and proportional scaling (file and in-memory entry points; built-in PDF/SVG rendering supplies RGBA pixels directly) |
 | `src/file_dialog.rs` | Linux file-dialog fallback: `zenity` / `kdialog` when there is no desktop session or the portal reports an error (the only place where `--file-filter` could be added) |
-| `src/vector.rs` | in-process rasterisation of PDF / SVG (hayro / resvg, into memory), PostScript/EPS through external converters, 150 dpi default; converter lookup and error messages |
+| [`src/vector/mod.rs`](src/vector/mod.rs) | Format detection, default 150 DPI, first-page dispatch and fallback policy |
+| [`src/vector/pdf.rs`](src/vector/pdf.rs) | PDF rasterisation with hayro and direct RGBA transfer |
+| [`src/vector/svg.rs`](src/vector/svg.rs) | SVG rasterisation with resvg, system font selection and alpha conversion |
+| [`src/vector/postscript.rs`](src/vector/postscript.rs) | EPS/PS interpretation with stet, resource limits and incomplete-page checks |
+| [`src/vector/external.rs`](src/vector/external.rs) | External converter discovery, arguments, temporary files and error reporting |
 | `src/clipboard_image.rs` | Windows clipboard `CF_DIB` / `CF_DIBV5` reading (GPUI only understands PNG and friends) |
 | `src/screenshot.rs` | platform glue for one-shot screen capture (macOS `screencapture`, Linux desktop tool probing) |
 | `src/window_view.rs` | main view: layout, mouse/keyboard interaction, menus, scrolling, drag and drop, fit-to-window, output |
-| `tests/snapshot.rs` | offscreen UI snapshots and interaction assertions (`harness = false`, on the platform's main thread) |
-| `tests/example_figure.*` | the same error-bar figure in PNG/JPEG/PDF/SVG/EPS, so the snapshot test covers every input path |
-| `tests/make_example_figure.py` | generates those example images (matplotlib) |
 | `src/values_view.rs` | the "Values" window: `gpui-component` table, number format, sorting (shared with the main window), export, copy, delete selected, closing with the main window |
 | `src/theme.rs` | GTK2 palette; maps it onto `gpui-component` design tokens; canvas marker drawing |
 | `src/actions.rs` | menu action definitions |
+| `tests/snapshot.rs` | offscreen UI snapshots and interaction assertions (`harness = false`, on the platform's main thread) |
+| [`tests/fixtures/gnuplot.eps`](tests/fixtures/gnuplot.eps) | Gnuplot EPS used by the comparison benchmark |
+| `tests/fixtures/example_figure.*` | the same error-bar figure in PNG/JPEG/PDF/SVG/EPS, so the snapshot test covers every input path |
+| `tests/make_example_figure.py` | regenerates the five Matplotlib fixtures in `tests/fixtures/` |
+| [`benches/vector.rs`](benches/vector.rs) | PDF/SVG load timings and optional raw BGRA output |
+| [`benches/eps.rs`](benches/eps.rs) | Ghostscript and stet timings with paired PNG output |
 | `scripts/make-macOS-app.sh` | packages the macOS application (`dist/g3data-rs.app`) |
 | `scripts/make-linux-app.sh` | builds the Linux binary tarball and the AppImage tarball, or `--install` installs the icons and `.desktop` |
 | `scripts/make-windows-app.cmd` | launcher for the `.ps1` below: `-ExecutionPolicy Bypass` works around Windows' default `Restricted` policy |

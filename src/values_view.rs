@@ -233,7 +233,7 @@ pub struct ValuesView {
     rows: Vec<Row>,
     /// What the rows were computed from, to skip pointless rebuilds: the graph
     /// window notifies on every mouse move.
-    key: Option<ValuesKey>,
+    key: ValuesKey,
     /// Kept in step with the graph window: both windows edit the same setting,
     /// so a click here moves the radios there and vice versa.
     ordering: PointOrdering,
@@ -281,17 +281,13 @@ impl ValuesView {
         // Notifications are delivered after the graph view's update finishes,
         // so reading it here is safe.
         let subscription = cx.observe(&graph, |this: &mut Self, graph, cx| {
-            let (snapshot, ordering) = {
-                let view = graph.read(cx);
-                let ordering = view.ordering();
-                (view.snapshot_in(ordering), ordering)
-            };
-            // A sort click in the graph window reaches us as a notification:
-            // adopt it before the rows are compared, and force the rebuild
-            // since the points themselves did not change.
-            let reordered = this.ordering != ordering;
-            this.ordering = ordering;
-            this.apply(snapshot, reordered, cx);
+            let view = graph.read(cx);
+            let ordering = view.ordering();
+            // Check before computing and sorting every row on pointer motion.
+            if this.ordering == ordering && this.key == view.values_key() {
+                return;
+            }
+            this.refresh(view.snapshot_in(ordering), ordering, cx);
         });
 
         // The ring belongs to this window: closing it must not leave a point in
@@ -307,7 +303,7 @@ impl ValuesView {
             table,
             table_width: None,
             rows: snapshot.rows,
-            key: Some(snapshot.key),
+            key: snapshot.key,
             ordering,
             format: NumberFormat::default(),
             save_directory: snapshot.save_directory,
@@ -319,15 +315,14 @@ impl ValuesView {
         }
     }
 
-    /// Replace the displayed rows. `force` rebuilds even when the underlying
-    /// data did not change (re-sorting produces a new order from the same
-    /// points, which the change detector would otherwise ignore).
-    fn apply(&mut self, snapshot: Snapshot, force: bool, cx: &mut Context<Self>) {
-        if !force && self.key.as_ref() == Some(&snapshot.key) {
-            return;
-        }
-
-        self.key = Some(snapshot.key);
+    pub(crate) fn refresh(
+        &mut self,
+        snapshot: Snapshot,
+        ordering: PointOrdering,
+        cx: &mut Context<Self>,
+    ) {
+        self.ordering = ordering;
+        self.key = snapshot.key;
         self.rows = snapshot.rows;
         self.save_directory = snapshot.save_directory;
         self.name = snapshot.name;
@@ -343,18 +338,6 @@ impl ValuesView {
             cx.notify();
         });
         cx.notify();
-    }
-
-    /// Re-read the points with the current ordering; used when View is clicked
-    /// again while the window is already open.
-    pub(crate) fn refresh(
-        &mut self,
-        snapshot: Snapshot,
-        ordering: PointOrdering,
-        cx: &mut Context<Self>,
-    ) {
-        self.ordering = ordering;
-        self.apply(snapshot, true, cx);
     }
 
     fn set_ordering(&mut self, ordering: PointOrdering, cx: &mut Context<Self>) {
@@ -376,8 +359,7 @@ impl ValuesView {
             let view = graph.read(cx);
             view.snapshot_in(ordering)
         };
-        self.ordering = ordering;
-        self.apply(snapshot, true, cx);
+        self.refresh(snapshot, ordering, cx);
     }
 
     /// Mirror the table's selection onto the graph window, which draws a ring
@@ -809,17 +791,14 @@ pub fn open(
     cx: &mut App,
     parent: AnyWindowHandle,
     graph: Entity<G3dataView>,
-    ordering: PointOrdering,
-    snapshot: Snapshot,
-) -> Result<(AnyWindowHandle, Entity<ValuesView>), String> {
+) -> gpui::Task<gpui::Result<(AnyWindowHandle, Entity<ValuesView>)>> {
     let bounds = Bounds::centered(None, size(px(520.), px(560.)), cx);
-    let title = format!("Values - {} - g3data-rs", snapshot.name);
 
     gpui_kit::open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some(SharedString::from(title)),
+                title: Some("Values - g3data-rs".into()),
                 ..Default::default()
             }),
             app_id: Some("g3data-rs".to_string()),
@@ -828,10 +807,13 @@ pub fn open(
         },
         cx,
         move |window, cx| {
+            // Read the latest points when the asynchronous window actually opens.
+            let view = graph.read(cx);
+            let ordering = view.ordering();
+            let snapshot = view.snapshot_in(ordering);
             cx.new(|cx| ValuesView::new(parent, graph, ordering, snapshot, window, cx))
         },
     )
-    .map_err(|error| format!("{error:#}"))
 }
 
 /// Close every values window whose graph window is gone.

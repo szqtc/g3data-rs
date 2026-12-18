@@ -17,11 +17,11 @@ gpui-fast = ["gpui-kit/gpui-fast"]
 
 [dependencies]
 # GPUI Kit is the application-facing entry point of the current GPUI stack:
-# it pins the matching set of `gpui` (published as `gpui-pre`), `gpui_platform`,
+# it pins the matching set of `gpui`, `gpui_platform`,
 # `gpui-base` and `gpui-component` crates, and bundles the default assets. The
 # app imports GPUI through it (`gpui_kit::*` / `gpui_kit::component`), so GPUI
 # itself and the component library always move together.
-gpui-kit = "0.11"
+gpui-kit = "1.0.0"
 
 image = { version = "0.25", default-features = false, features = [
     "png",
@@ -36,14 +36,14 @@ image = { version = "0.25", default-features = false, features = [
 ] }
 clap = { version = "4", features = ["derive"] }
 
-# Vector documents are rasterised in-process, so opening a PDF or SVG no longer
+# Vector documents are rasterised in-process, so opening a PDF, SVG or EPS no longer
 # depends on a Python/Ghostscript/poppler install (which a Windows machine or a
 # Finder-launched .app usually does not have). `resvg` is already in the tree
 # through GPUI, so it costs nothing; `hayro` is a pure-Rust PDF rasteriser
-# (same author as resvg). PostScript/EPS still needs Ghostscript: PostScript is
-# a general-purpose language and there is no pure-Rust interpreter for it.
-resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+# (same author as resvg). stet handles PostScript/EPS with embedded fonts.
+resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }
 hayro = "0.9"
+stet = { version = "0.13", default-features = false, features = ["render"] }
 
 # Windows-only. GPUI's clipboard backend looks for PNG/GIF/JFIF/SVG only, while
 # Win+Shift+S and most capture tools publish a packed CF_DIB / CF_DIBV5 bitmap.
@@ -55,7 +55,7 @@ clipboard-win = "5.4"
 
 # `build.rs` embeds the icon and a version resource into the executable;
 # `embed-resource` only wraps `rc.exe` and the SDK lookup. The application
-# manifest comes from `gpui-pre`, not from here. Windows-only, so macOS/Linux
+# manifest comes from `GPUI`, not from here. Windows-only, so macOS/Linux
 # builds never pull this in.
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
@@ -64,23 +64,23 @@ embed-resource = "3"
 # renderer, which the snapshot tests in `tests/snapshot.rs` use to render real
 # windows to PNG without a visible screen.
 [dev-dependencies]
-gpui-kit = { version = "0.11", features = ["test-support"] }
+gpui-kit = { version = "1.0.0", features = ["test-support"] }
 # `tests/snapshot.rs` names `anyhow::Result` in the signature of its renderer
 # shim, and that signature has to type-check on every platform even though only
-# the Windows branch calls gpui-pre-wgpu.
+# the Windows branch calls gpui_renderer_wgpu.
 anyhow = "1"
 
 # The offscreen snapshot harness needs a headless renderer, and
-# `gpui-pre-platform::current_headless_renderer()` only builds one for macOS
+# `gpui_platform::current_headless_renderer()` only builds one for macOS
 # (Metal) and Linux (WGPU): on Windows it returns `Ok(None)`, so the harness
 # panicked with "no HeadlessRenderer configured" and `cargo test --test snapshot`
 # could never run there. The WGPU renderer the Linux backend uses is an ordinary
-# crate pinned to the same gpui-pre snapshot, so the test target asks for it
+# crate pinned to the same GPUI snapshot, so the test target asks for it
 # directly. Test-only: the shipped binary and the other platforms do not link it.
 [target.'cfg(windows)'.dev-dependencies]
 # `test-support` is what compiles `WgpuHeadlessRenderer` in, exactly like the
-# feature gpui-pre-platform forwards for its own Linux backend.
-gpui-wgpu = { package = "gpui-pre-wgpu", version = "0.3.14", features = ["test-support"] }
+# feature gpui_platform forwards for its own Linux backend.
+gpui-wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0", features = ["test-support"] }
 
 [profile.dev]
 opt-level = 1
@@ -103,4 +103,13 @@ strip = true
 [[test]]
 name = "snapshot"
 path = "tests/snapshot.rs"
+harness = false
+
+# Standalone benchmarks collect their own timings and optional image output.
+[[bench]]
+name = "eps"
+harness = false
+
+[[bench]]
+name = "vector"
 harness = false

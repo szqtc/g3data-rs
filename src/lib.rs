@@ -110,7 +110,7 @@ struct Args {
 /// WSLg's Weston advertises an `xdg_wm_base` older than GPUI's Wayland backend
 /// asks for, and that backend panics on `UnsupportedVersion` instead of trying
 /// the next one. The workaround was written for GPUI 0.2.2 and is kept because
-/// WSLg has not been retested on the new `gpui-pre` stack: WSLg always ships an
+/// WSLg has not been retested on the new `gpui` stack: WSLg always ships an
 /// X server alongside its Wayland socket, so under WSLg we drop
 /// `WAYLAND_DISPLAY` and let GPUI start on X11. A real Wayland desktop
 /// (GNOME, KDE, Sway, …) is left untouched.
@@ -371,7 +371,7 @@ pub fn open_window(cx: &mut App, initial: Option<InitialImage>, options: LoadOpt
         cx,
         move |window, cx| cx.new(|cx| G3dataView::new(window, cx, options, initial)),
     )
-    .expect("failed to open a g3data window");
+    .detach_and_log_err(cx);
 }
 
 /// Open `path` in a new window; used when an image is opened from the menu.

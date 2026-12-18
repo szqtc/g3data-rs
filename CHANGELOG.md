@@ -8,6 +8,32 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 ## [Unreleased]
 
+### Added
+
+- Open EPS and PostScript files with the built-in stet renderer and its bundled fonts.
+  Ghostscript remains the first external fallback. Set `G3DATA_VECTOR=external` to compare
+  the external rendering path for all vector formats.
+- Added [PDF/SVG](benches/vector.rs) and [EPS](benches/eps.rs) benchmarks.
+  Both EPS samples ship in `tests/fixtures/`. The EPS benchmark saves matching Ghostscript and stet images.
+
+### Changed
+
+- Split vector rendering into [format-specific modules](src/vector/). Run the benchmarks with
+  `cargo bench --bench vector` and `cargo bench --bench eps`.
+- Selecting a Values row now marks its point with a hollow red double ring. A light outline
+  keeps the ring visible over curves while the center stays clear.
+- Upgraded GPUI Kit to 1.0.0 and resvg to 0.49.0. Graph and Values windows now open
+  asynchronously. Repeated clicks while Values is opening reuse the pending request.
+- Built-in PDF and SVG renderers pass pixels directly to the viewer, skipping PNG encoding
+  and decoding. Loading an RGBA image also reuses the decoded buffer.
+- Moving the pointer with Values open skips coordinate conversion and sorting when the
+  measurements and ordering are unchanged. Canvas redraws share the point list.
+
+### Fixed
+
+- An EPS interpreter error can leave a partially drawn graph. The viewer checks the
+  interpreter's recorded error and tries an external converter before displaying the graph.
+
 ## [0.3.2] - 2026-12-10
 
 ### Changed

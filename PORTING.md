@@ -1,24 +1,68 @@
 # 跨平台移植与调试笔记（macOS / Linux / Windows）
 
-> 基线（2026-12-10）：`g3data-rs 0.3.2`、`gpui-kit 0.11`（`gpui-pre 0.3.14` /
-> `gpui-base 0.11` / `gpui-component 0.11`）、`image 0.25`、Clap 4、Rust ≥ 1.92。
->
-> 已验证：macOS Apple Silicon（Rust 1.100）、Linux X11（Rust 1.100，lavapipe Vulkan）、
-> Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621，2026-12-01 复跑）、
-> WSL2 Ubuntu 24.04（Rust 1.96.0，lavapipe，2026-12-01 首测）。
->
-> 2026-12-09 复跑 Linux X11（Ubuntu 20.04 / Rust 1.100.0 / Ghostscript 9.50 / X11）：
-> 默认引擎与 `gpui-fast` 均 **65/65 + 44 张快照**全过。
->
-> 2026-12-10 复跑 Linux X11（同一环境）：默认引擎 **67/67 + 44 张快照**全过，
-> `clippy -r --all-targets` 零警告；`gpui-fast` 仍是 2026-12-09 的 65/65 + 44。
->
-> 2026-12-10 复跑 macOS（Rust 1.100）：默认引擎与 `gpui-fast` 均 **67/67 + 44 张快照**全过，
-> `clippy` 零警告（12-09 报的那条 `needless_range_loop` 已修）。
->
-> 本文只保留当前状态、跨平台风险和回归检查。迁移过程、发布整理和一次性验证记录不再重复。
+## 1. 开发交接（2026-12-18）
 
-## 1. 当前状态
+**当前为未发布工作区**。包名和版本仍为 `g3data-rs 0.3.2`，与 12 月 10 日发布记录有差异。
+用户可见的改动见 [CHANGELOG.md](CHANGELOG.md#unreleased)，使用说明见 [中文 README](README.zh-CN.md)。
+以下命令均在含 `Cargo.toml` 的目录运行。交接时保留 `Cargo.lock`，并确认包含
+[`src/vector/`](src/vector/)、[`benches/`](benches/) 和 [`tests/fixtures/`](tests/fixtures/)。
+两份 EPS 样本都在仓库内。运行 `python3 tests/make_example_figure.py` 只会更新五份 Matplotlib 样本。
+
+### 1.1 本轮验证
+
+| 范围 | 结果 | 边界 |
+| --- | --- | --- |
+| macOS arm64，Rust 1.100.0 | 默认引擎 73 项单测通过，Metal 离屏测试生成 46 张快照 | 覆盖五种图像格式、方向键取点、Values 开关及列宽、窗口缩放。未复测真实桌面和打包产物 |
+| 编译与静态检查 | 默认引擎和 `gpui-fast` 都通过 `cargo check --locked --all-targets`。默认引擎通过 Clippy 严格检查 | `gpui-fast` 本轮只做编译检查。`cargo fmt --check` 的差异见 §4.1 |
+| 矢量图加载 | PDF、SVG 六组 BGRA 与旧路径逐字节一致。EPS 两个样本、三档 DPI 均成功，Ghostscript 回退用例通过 | 文末有基准数据和测量口径。EPS 字体与抗锯齿有差异，无法据此推断所有 PS 文件兼容 |
+| Linux、WSL、Windows | 等待新依赖复测 | §1.4 和 §4.3 保留升级前的记录，不能当作本轮验收结果 |
+
+目录重组后复跑了 73 项单测、Metal 离屏测试、Clippy 和两组基准。与重组前的本机输出逐字节对照，
+46 张界面快照、6 份 PDF/SVG 原始 BGRA 和 12 张 EPS 对照 PNG 均一致。基准复核使用以下命令，
+其中 EPS 基准需要 PATH 中的 `gs`。两个目录参数用于保存对照文件。
+
+```sh
+cargo bench --locked --profile dev --bench vector -- target/vector-comparison
+cargo bench --locked --profile dev --bench eps -- target/eps-comparison
+```
+
+复现本轮 macOS 测试（使用本地可用的 Metal 设备）。测试时为缩短编译时间，依赖优化和调试信息设置如下。性能基准另用项目默认 dev 配置。
+
+```sh
+cargo check --locked --all-targets
+cargo check --locked --all-targets --features gpui-fast
+cargo clippy --locked --all-targets -- -D warnings
+unset G3DATA_VECTOR
+G3DATA_SNAPSHOT_DIR="$(mktemp -d)" cargo test --locked \
+  --config 'profile.test.package."*".opt-level=0' --config 'profile.test.debug=0'
+```
+
+查看日志中的 `formats: eps loaded`、`values: the table window opened` 和 `resize:`。
+不设 `G3DATA_SNAPSHOT_DIR` 时，快照程序会直接退出。若报 `accessing a compatible Metal device`，
+先确认当前进程有权限访问 GPU，单元测试可用 `cargo test --locked --lib` 单独运行。
+
+### 1.2 接手时先看这些代码
+
+| 模块 | 当前实现 | 回归风险 |
+| --- | --- | --- |
+| [Cargo.toml](Cargo.toml)、[src/lib.rs](src/lib.rs) | GPUI Kit、Base、Component 1.0.0，GPUI 0.3.0，备选 gpui-fast 0.1.23。Windows 离屏测试使用 gpui_renderer_wgpu 0.3.0 | `open_window` 返回异步任务。主窗口需保留任务执行，Values 在创建时读取最新数据，快照在前台执行器等待窗口 |
+| [src/window_view.rs](src/window_view.rs)、[src/values_view.rs](src/values_view.rs) | 画布共享 `Rc<Vec<_>>`，Values 用弱引用标识点集，并比较标定、对数开关和排序。鼠标移动先判断是否需要重建表格 | 改点集时使用 `Rc::make_mut` 或替换整个容器。检查增删点、排序、改轴值、连续点 View、关闭主窗口后表格是否同步 |
+| [PDF](src/vector/pdf.rs)、[SVG](src/vector/svg.rs)、[src/image_doc.rs](src/image_doc.rs) | hayro 0.9.0、resvg 0.49.0 交出 RGBA，image 0.25.10 复用缓冲区。SVG 先解除预乘，再铺白、缩放、转 BGRA | 高倍重绘后检查标定和取点，半透明红色不能变暗或变蓝 |
+| [src/vector/postscript.rs](src/vector/postscript.rs) | stet 0.13.0 解释第一页，禁用主机访问。解释器限时 5 秒、VM 预算 128 MiB，光栅上限单边 16,000 像素、总计 6,400 万像素 | 保留 `keep_partial_pages()` 和 `last_error()` 配对检查。解释器预算不覆盖外部进程和全部光栅内存。失败时先试 Ghostscript，再按 `PS_CONVERTERS` 顺序回退 |
+
+选点高亮由 `src/theme.rs::paint_highlight` 绘制。选中点用透明中心的双圆环替换红方块，半径按屏幕逻辑像素计算。
+离屏测试选择第二行，输出 `values-6-selected.png` 和 `selection-detail.png`，检查圆环可见且中心像素保持不变。
+
+### 1.3 建议接手顺序
+
+1. **验证干净检出**。先在没有 Ghostscript 的机器上用默认模式打开 `tests/fixtures/example_figure.eps`，检查坐标轴、文字、误差棒及缩放。装好 Ghostscript 后运行 `cargo test --locked --lib ghostscript_handles_a_job_rejected_by_stet`。该用例在找不到 gs 时提前返回，不能凭绿色结果断言回退已运行。
+2. **复测 Windows、Linux X11 和 WSL**。按 §4.1 执行，优先检查 Windows 渲染依赖和路径、WSLg 真实窗口、Linux 字体和剪贴板。再测 `gpui-fast` 的 Values 窗口与异步关闭行为。旧版本的平台风险见 §6。
+3. **补充文档样本**。测试复杂 Illustrator EPS、带嵌入字体的 PS、多页 PS、损坏或不完整文档。核对实际曲线和标定点。手动对照时可用 `G3DATA_VECTOR=external cargo run --locked -- tests/fixtures/example_figure.eps`，该变量会跳过全部内置渲染器。
+4. **发布前**。复跑 release、打包与真实窗口验证，记录工具链、测试输出和缺失的场景，再按发布流程更新版本号和 Changelog。
+
+### 1.4 历史平台基线（2026-12-10）
+
+以下记录来自 GPUI Kit 0.11、gpui-pre 0.3.14。当时 EPS 依赖外部解释器。
 
 | 平台 | 构建 | 自动测试 | 界面 / 运行 |
 | --- | --- | --- | --- |
@@ -27,9 +71,7 @@
 | WSL2 / Ubuntu 24.04 | ✅ 零警告 | ✅ **67/67** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 进程可启动并持续运行；**WSLg 显示没挂到非交互会话**（X 屏幕 131072×1），窗口无法肉眼确认，见 §4.3 |
 | Windows 11 | ✅ 零警告（2026-12-10 复跑） | ✅ **68/68** + 离屏快照 42 张（2026-12-10 复跑；EPS 跳过，无 Ghostscript；快照**不含文字**，见 P2-7） | ✅ GUI 子系统；PDF/SVG 进程内渲染（不依赖 `%TEMP%`，见 P2-12）；`CF_DIB` 粘贴实机验证；200% 缩放下界面清晰；无框选截图。⚠️ 未签名 `.exe` 被 SmartScreen 拦（见 P2-9） |
 
-- 测试数不是三平台都相同：`the_windows_disk_utility_is_never_used_as_imagemagick` 是
-  `cfg(windows)`，所以当前代码 Windows **68**、macOS/Linux/WSL **67**。写 CI 断言时别把总数
-  写死成同一个值。四个平台的数字现在都是当前套件的实测结果（2026-12-10 全部复跑）。
+- 旧套件中 Windows 多一个系统磁盘工具识别用例。CI 按断言和退出码判断，不固定测试总数。
 - Linux Wayland、真实 GNOME/KDE 桌面尚未实测；逐平台待补测项见 §4.3。
 - 可选引擎 `gpui-fast`：只是 feature flag，命令与默认引擎相同（`--features gpui-fast`）。
   macOS 2026-12-10：67/67，44 张快照与默认引擎**逐字节相同**；Linux X11 2026-12-09：65/65 + 44，
@@ -45,10 +87,10 @@
 
 ### 2.1 通用
 
-- **Rust ≥ 1.92**（`hayro` 的 MSRV）。
+- 本轮实测 Rust 1.100.0。hayro 与 stet 的最低版本要求不能代替整套依赖的最低工具链验证。
 - 三个平台**不要共用 `target/`**：WSL/Linux 用默认目录，Windows 用
   `CARGO_TARGET_DIR=target-windows`；可选引擎的产物也不要和默认引擎混用同一个目录。
-- macOS 只需要 Xcode Command Line Tools：绑定由 `gpui-pre-apple` 的 build script 用
+- macOS 只需要 Xcode Command Line Tools：绑定由 `gpui_platform_apple` 的 build script 用
   **cbindgen**（纯 Rust，不调用 libclang）生成，不需要 bindgen，也不需要
   `BINDGEN_EXTRA_CLANG_ARGS` 之类的环境变量。
 - 版本、依赖和 feature 以 `Cargo.toml` / `Cargo.lock` 为准，不要手动 pin 旧依赖。
@@ -56,13 +98,12 @@
 ### 2.2 macOS
 
 - Xcode 命令行工具即可；`cargo build -r`，打包用 `./scripts/make-macOS-app.sh`。
-- PDF/SVG 在进程内渲染，不需要外部工具；EPS/PS 依赖系统 `sips` 或 Ghostscript。
+- PDF/SVG 在进程内渲染，不需要外部工具；EPS/PS 默认使用 stet，外部回退优先尝试 Ghostscript。
 - `File > Capture Screen…` 需要给可执行文件「屏幕录制」权限；完整框选未授权时只能验证错误分支。
 - 脚本从 Windows/WSL 拷回会丢可执行位，报 `permission denied` 时 `chmod +x scripts/*.sh`。
 - 自动化截图注意 Retina 2x：`screencapture -l<window id>` 的像素坐标要除以 2；同名进程可能
   有两个窗口完全重合，操作前先核对 pid + window id。
 
-- 从 Windows/WSL 拷回仓库会丢可执行位（`scripts/*.sh`），报 `permission denied` 时 `chmod +x`。
 - **对外分发要先过 Gatekeeper**（P2-9）：未签名/未公证的 `.app` 带上 `com.apple.quarantine`
   后双击会被拦成「无法验证开发者」；本机编译、`open -n` 启动不会被拦。
 - **保存对话框不会补后缀**（P2-13）：用户输入 `data` 就得到 `data`（纯文本），要按扩展名
@@ -84,8 +125,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
   上编出来的产物在 Ubuntu 20.04（2.31）上会因 `GLIBC_2.35 not found` 直接起不来。CI 的 Linux
   job 因此跑在 `buildpack-deps:focal`（Ubuntu 20.04，glibc 2.31）容器里，产物最低要求 2.31；
   本地/其它 CI 想在更老的系统上跑，就要在相应的容器或旧发行版里编，交叉编译解决不了这个。
-- 矢量只需要 `ghostscript`（仅 EPS/PS）；PDF/SVG 不再依赖 poppler / librsvg / ImageMagick。
-  最小化安装（WSL 默认镜像 + `ghostscript`）就能跑完五种格式，本轮已实测。
+- 默认 PDF、SVG、PS/EPS 均为内置渲染。需要复测外部回退或运行 EPS 对比基准时再安装 `ghostscript`。
 - **PDF/SVG 不写临时文件**（P2-12）：内置渲染输出到内存，所以在 `/tmp` 只读的容器里也能用。
   外部转换器（`gs` / `pdftocairo`）仍要写 `/tmp`，那类环境只能靠内置渲染。
 - **文件对话框没有类型过滤**（P2-13）：portal 分支（ashpd 支持 `FileFilter` 但 gpui 没传）和
@@ -118,12 +158,12 @@ sudo apt install build-essential pkg-config clang libclang-dev \
 
 ### 2.4 Windows
 
-- **Rust ≥ 1.92**；VS Build Tools 2022「使用 C++ 的桌面开发」+ Windows SDK。`cl.exe` /
+- **Rust stable**（本轮 macOS 用 1.100.0）；VS Build Tools 2022「使用 C++ 的桌面开发」+ Windows SDK。`cl.exe` /
   `link.exe` 不必在 PATH，rustc 通过 vswhere 查找。
-- **`rc.exe`**：两处需要资源编译器 —— `gpui-pre` 默认 feature `windows-manifest` 把
+- **`rc.exe`**：两处需要资源编译器 —— `gpui` 默认 feature `windows-manifest` 把
   `gpui.manifest.xml` 编进 `gpui.lib`，本仓库的 `build.rs` 把 `.ico` 和版本信息编进可执行文件。
   两者都通过 `embed-resource` 调 `rc.exe`，SDK 在就自动找到，不在 PATH 也可以。
-- **不要再自己嵌入 manifest**。`gpui-pre` 的清单已经包含 asInvoker、Common-Controls 6、
+- **不要再自己嵌入 manifest**。`gpui` 的清单已经包含 asInvoker、Common-Controls 6、
   `PerMonitorV2` DPI 感知、Windows 10 `supportedOS` 和 SegmentHeap；再嵌一个同名（name 1）
   清单会链接失败：`CVTRES: fatal error CVT1100: duplicate resource ... type MANIFEST, name 1`。
   要改这些设置只能改上游，或者用 `windows-manifest` feature 关掉后自己提供。
@@ -144,9 +184,9 @@ sudo apt install build-essential pkg-config clang libclang-dev \
   本轮实机验证：PowerShell `Clipboard.SetImage()` 放一张位图后 `Ctrl+Shift+V`，窗口标题从
   `g3data-rs - no file` 变成 `Pasted image - g3data-rs`，图正常显示。
 - EPS/PS 的 Ghostscript 在 Windows 上名为 `gswin64c.exe` / `gswin32c.exe`；`vector` 的查找
-  同时接受这两个名字和 `gs.exe`。本轮机器未装 Ghostscript，EPS 分支按设计跳过。
-- **`cargo test --test snapshot` 需要 `gpui-pre-wgpu`**（`Cargo.toml` 的 Windows dev-dependency）：
-  `gpui-pre-platform::current_headless_renderer()` 在 Windows 返回 `Ok(None)`，缺了它会
+  同时接受这两个名字和 `gs.exe`。即使没有 Ghostscript，也应验证内置 EPS 渲染。
+- **`cargo test --test snapshot` 需要 `gpui_renderer_wgpu`**（`Cargo.toml` 的 Windows dev-dependency）：
+  `gpui_platform::current_headless_renderer()` 在 Windows 返回 `Ok(None)`，缺了它会
   panic `no HeadlessRenderer configured`。即使装上，Windows 离屏渲染**只画布局不画文字**
   （P2-7），看字形要用真实窗口。
 - 打包：`.\scripts\make-windows-app.cmd`（推荐）或 `.\scripts\make-windows-app.ps1`
@@ -173,20 +213,20 @@ sudo apt install build-essential pkg-config clang libclang-dev \
 | --- | --- | --- | --- |
 | P1-2 | Linux 截图工具链与协议/版本强耦合 | `src/screenshot.rs` | 找不到工具、参数不兼容、Snap/Flatpak 私有 `/tmp`。检查 `which gnome-screenshot spectacle flameshot grim slurp scrot maim` + `$XDG_SESSION_TYPE`；Wayland 下 `scrot`/`maim` 只能截 X11，`grim` 只能截 Wayland；`is_incompatible_flag_error()` 只认少量英文关键字 |
 | P1-3 | Linux 截图后窗口可能不回前台 | `src/window_view.rs` `do_capture_screen` | 目前截图前最小化、结束后 `activate_window()`；Wayland 下 compositor 可能拒绝激活。检查 X11/Wayland 各一次，必要时改为不最小化或等待激活 token |
-| P1-4 | macOS 快速拖拽缩放后偶尔丢失原生标题栏 | `gpui-pre-macos` live resize；应用侧 `repair_native_titlebar()` | 已加缓解：窗口重新激活或拖拽停止 300ms 后重设标题栏可见性，全屏切换 600ms 防抖。上游没有 getter 可查询隐藏状态，无法彻底修复；回归时快速拖拽窗口边缘后检查红绿灯与标题 |
-| P1-5 | macOS 拖动窗口边缘实时缩放时内容短暂被拉伸 | `gpui-pre-macos` live resize 合成 | 默认 gpui 与 `gpui-fast` 都复现，确认是 macOS 合成层行为；应用布局正常（`resize_stability` 通过）。后续只能走 macOS 图层补丁或上报上游，应用侧不要再加布局绕过 |
+| P1-4 | macOS 快速拖拽缩放后偶尔丢失原生标题栏 | `gpui_platform_macos` live resize；应用侧 `repair_native_titlebar()` | 已加缓解：窗口重新激活或拖拽停止 300ms 后重设标题栏可见性，全屏切换 600ms 防抖。上游没有 getter 可查询隐藏状态，无法彻底修复；回归时快速拖拽窗口边缘后检查红绿灯与标题 |
+| P1-5 | macOS 拖动窗口边缘实时缩放时内容短暂被拉伸 | `gpui_platform_macos` live resize 合成 | 默认 gpui 与 `gpui-fast` 都复现，确认是 macOS 合成层行为；应用布局正常（`resize_stability` 通过）。后续只能走 macOS 图层补丁或上报上游，应用侧不要再加布局绕过 |
 | P1-7 | Linux 剪贴板图片：X11 已验证，Wayland 未测 | `src/window_view.rs` | X11 上用临时 `image/png` clipboard owner 验证：`Ctrl+Shift+V` 读图并载入为 `Pasted image`；Wayland 仍需用 `wl-copy` 复测 |
-| P2-2 | ✅ Windows 打包已补齐（2026-12-01） | `build.rs`、`scripts/make-windows-app.ps1` | `.exe` 已内嵌 `.ico`（7 个 `RT_ICON` + 1 个 `RT_GROUP_ICON`）与 `VERSIONINFO`（`0.3.2`、ProductName、GPL-2.0-or-later），清单来自 `gpui-pre`；脚本产出 `dist\g3data-rs-<ver>-windows-<arch>\` 与 `.zip`（约 14 MB），并自检子系统为 `Windows GUI` |
-| P2-3 | 极简字体环境 | 界面文案 + `src/vector.rs` | 可见文案已改为 ASCII（`X1` / `log10` / `>`, 不再依赖 U+2080/U+25B8）；用缺少这些字形的字体族验证无方块。**已修**：SVG `<text>` 的通用族（`sans-serif` 等）现在绑定到系统实有字体，WSL（只有 DejaVu/Liberation）也能画出刻度文字。**上游限制仍在**：系统若完全没有 GPUI fallback 列表中的字体（如只有 Liberation Sans），GPUI 仍会在启动时 panic |
-| P2-4 | Windows 路径/编码 | `src/vector.rs` `resolve_arg` / `temp_path` | 中文用户名、带空格路径、`-sOutputFile=` 拼接未实测（本轮用户名为 ASCII）；`{in}`/`{out}` 整参数走 `OsString`，但 `-sOutputFile={out}` 这类模板会经 `to_string_lossy`（临时路径为 ASCII，源路径仍是整参数），不要新增字符串拼接 |
+| P2-2 | ✅ Windows 打包已补齐（2026-12-01） | `build.rs`、`scripts/make-windows-app.ps1` | `.exe` 已内嵌 `.ico`（7 个 `RT_ICON` + 1 个 `RT_GROUP_ICON`）与 `VERSIONINFO`（`0.3.2`、ProductName、GPL-2.0-or-later），清单来自 `gpui`；脚本产出 `dist\g3data-rs-<ver>-windows-<arch>\` 与 `.zip`（约 14 MB），并自检子系统为 `Windows GUI` |
+| P2-3 | 极简字体环境 | 界面文案 + `src/vector/svg.rs` | 可见文案已改为 ASCII（`X1` / `log10` / `>`, 不再依赖 U+2080/U+25B8）；用缺少这些字形的字体族验证无方块。**已修**：SVG `<text>` 的通用族（`sans-serif` 等）现在绑定到系统实有字体，WSL（只有 DejaVu/Liberation）也能画出刻度文字。**上游限制仍在**：系统若完全没有 GPUI fallback 列表中的字体（如只有 Liberation Sans），GPUI 仍会在启动时 panic |
+| P2-4 | Windows 路径/编码 | `src/vector/external.rs` `resolve_arg` / `temp_path` | 中文用户名、带空格路径、`-sOutputFile=` 拼接未实测（本轮用户名为 ASCII）；`{in}`/`{out}` 整参数走 `OsString`，但 `-sOutputFile={out}` 这类模板会经 `to_string_lossy`（临时路径为 ASCII，源路径仍是整参数），不要新增字符串拼接 |
 | P2-5 | 高 DPI | `src/window_view.rs` 的 `zoom * screen_scale` | Windows 125%/150% 与 Linux 分数缩放下，矢量重渲染时机和标记/准星对齐需确认。本轮在 200%（`AppliedDPI=192`）实机确认窗口与文字清晰、无位图拉伸（P2-2 的清单声明 `PerMonitorV2`）；125%/150% 与拖动跨屏仍未测 |
 | P2-6 | F11 / Ctrl+滚轮 / 拖放 | 各平台后端 | Wayland 全屏依赖 compositor；修饰键映射、拖放 URI、Ctrl+滚轮缩放各平台各测一次 |
-| P2-7 | Windows 离屏快照只有布局、没有文字 | `tests/snapshot.rs`、`Cargo.toml` | `gpui-pre-platform::current_headless_renderer()` 在 Windows 返回 `Ok(None)`（只有 macOS Metal / Linux WGPU），原来直接 panic。现在 `tests/snapshot.rs` 自建 `gpui_wgpu::WgpuHeadlessRenderer`，断言全部通过，但**PNG 里没有字形**：Windows 的文本系统走 DirectWrite，WGPU 离屏渲染器不上传它的字形（macOS/Linux 用 cosmic-text，正常）。判界面文字仍以真实窗口为准；不要拿 Windows 快照当文字回归基线 |
+| P2-7 | Windows 离屏快照只有布局、没有文字 | `tests/snapshot.rs`、`Cargo.toml` | `gpui_platform::current_headless_renderer()` 在 Windows 返回 `Ok(None)`（只有 macOS Metal / Linux WGPU），原来直接 panic。现在 `tests/snapshot.rs` 自建 `gpui_wgpu::WgpuHeadlessRenderer`，断言全部通过，但**PNG 里没有字形**：Windows 的文本系统走 DirectWrite，WGPU 离屏渲染器不上传它的字形（macOS/Linux 用 cosmic-text，正常）。判界面文字仍以真实窗口为准；不要拿 Windows 快照当文字回归基线 |
 | P2-8 | WSLg 非交互会话看不到窗口 | `src/lib.rs` `select_display_backend` | 从 `wsl.exe` 直接调起的会话里 X 屏幕是 `131072×1`，程序能启动并持续运行但窗口不出现在 Windows 桌面；`zenity` 对照同样看不到，属会话显示未挂载。要肉眼验证请用真实桌面终端启动，或用离屏快照 |
 | P2-9 | 未签名构建被系统拦截（Windows SmartScreen / macOS Gatekeeper） | 分发方式，不是代码 | **不是 bug**，是发布者身份 + 信誉门禁。Windows：`.exe` 没有 Authenticode 签名且带 Mark-of-the-Web（浏览器下载、解压下载的 zip、IM/邮件传输、网络盘拷贝）就弹「Microsoft Defender SmartScreen 阻止了无法识别的应用启动」；本机 `cargo` 直接产出的 exe 没有 MOTW，双击不会弹。解除：`Unblock-File .\g3data-rs.exe`、右键属性→解除锁定，或「更多信息→仍要运行」。macOS：未签名/未公证的 `.app` 带 `com.apple.quarantine` 时提示「无法验证开发者」，`xattr -d -r com.apple.quarantine g3data-rs.app` 或右键→打开。根治只有签名（Windows OV/EV 证书 + `signtool`；macOS Developer ID + `codesign`/`notarytool`）。内嵌 `.ico`/`VERSIONINFO`（P2-2）**不影响**这个判断 |
-| P2-10 | ✅ Windows 上 `convert` 被系统磁盘工具顶替（2026-12-01） | `src/vector.rs` `find_program` / `rasterize` | `%SystemRoot%\System32\convert.exe` 是 FAT→NTFS 转换工具，与 ImageMagick 6 的 `convert` 同名且永远在 `PATH` 上。原实现有两处都会命中它：`find_program` 先返回该路径；即使没找到，`Command::new(name)` 的兜底又让 OS 按 `PATH` 解析一次。结果 EPS 报 “this EPS document could not be rendered. The file may be damaged…”，把“没装 Ghostscript”伪装成“文件损坏”。已改为：跳过 `%SystemRoot%`/`System32`/`SysWOW64` 下的同名程序；查找失败直接 `continue`，不再回退；错误文案先给内置渲染器原因，Windows 上没有任何转换器时追加 `winget install ArtifexSoftware.GhostScript` |
-| P2-11 | Windows 无 Ghostscript 时 PDF/EPS 仍会失败 | `src/vector.rs` | Windows 没有 poppler/Ghostscript 时，PDF 只有内置 `hayro` 一条路；`hayro` 不支持的 PDF（加密、少见滤镜、坏 xref）就会失败。EPS/PS 更是必须外部解释器。装 Ghostscript 后 `vector` 会自动找到 `gswin64c.exe`（也扫 `C:\Program Files\gs\*`），PDF 与 EPS 都有兜底；本机当前未装。**注意**：2026-12-01 反馈的「PDF 和 SVG 都打不开」不是这一类，而是 P2-12 |
-| P2-12 | ✅ 内置渲染器依赖可写 `%TEMP%`（2026-12-01） | `src/vector.rs`、`src/image_doc.rs` | 内置 PDF/SVG 渲染原本把 PNG `save_png` 到 `std::env::temp_dir()`，再让解码器按路径读。在不能写 `%TEMP%` 的进程里（受限令牌、只读配置、低完整性进程写用户 Temp）PDF/SVG 全部失败，报 `the rendered page could not be written: 拒绝访问。(os error 5)`，而 PNG/JPG 正常——极易被误判成渲染器不支持该文件。现在内置渲染直接把 PNG 编码进内存，`image_doc::load` 用 `Cursor` 解码，完全不碰临时目录；只有外部转换器（gs / pdftocairo 等）仍需要临时文件，成功后会立刻读回字节并删除。回归：`the_in_process_renderers_write_no_temporary_file`，以及把 `TEMP` 指向 `C:\no-such-temp-dir` / `C:\Windows\System32` 后仍能打开 PDF/SVG |
+| P2-10 | ✅ Windows 上 `convert` 被系统磁盘工具顶替（2026-12-01） | `src/vector/external.rs` `find_program` / `render` | `%SystemRoot%\System32\convert.exe` 是 FAT→NTFS 转换工具，与 ImageMagick 6 的 `convert` 同名且永远在 `PATH` 上。原实现有两处都会命中它：`find_program` 先返回该路径；即使没找到，`Command::new(name)` 的兜底又让 OS 按 `PATH` 解析一次。结果 EPS 报 “this EPS document could not be rendered. The file may be damaged…”，把“没装 Ghostscript”伪装成“文件损坏”。已改为：跳过 `%SystemRoot%`/`System32`/`SysWOW64` 下的同名程序；查找失败直接 `continue`，不再回退；错误文案先给内置渲染器原因，Windows 上没有任何转换器时追加 `winget install ArtifexSoftware.GhostScript` |
+| P2-11 | 内置渲染器不支持的文件可能需要外部工具 | `src/vector/mod.rs`、`src/vector/postscript.rs` | PDF 默认 hayro，EPS/PS 默认 stet。Windows 上先看内置错误，再确认是否能找到 `gswin64c.exe`。外部工具也可能无法处理损坏或加密的文件。 |
+| P2-12 | ✅ 内置渲染器依赖可写 `%TEMP%`（2026-12-01） | `src/vector/mod.rs`、`src/image_doc.rs` | 内置 PDF/SVG 渲染原本把 PNG `save_png` 到 `std::env::temp_dir()`，再让解码器按路径读。在不能写 `%TEMP%` 的进程里（受限令牌、只读配置、低完整性进程写用户 Temp）PDF/SVG 全部失败，报 `the rendered page could not be written: 拒绝访问。(os error 5)`，而 PNG/JPG 正常——极易被误判成渲染器不支持该文件。现在内置渲染器直接把 RGBA 像素交给 `image_doc::load`，完全不碰临时目录；只有外部转换器（gs / pdftocairo 等）仍需要临时文件，成功后会解码并删除。回归：`the_in_process_renderers_write_no_temporary_file`，以及把 `TEMP` 指向 `C:\no-such-temp-dir` / `C:\Windows\System32` 后仍能打开 PDF/SVG |
 | P2-13 | 原生文件对话框不支持后缀过滤（**决定不改**，2026-12-01） | `gpui-kit 0.11` / `gpui-pre 0.3.14`；`src/window_view.rs`、`src/values_view.rs` | `PathPromptOptions` 只有 `files` / `directories` / `multiple` / `prompt`，`prompt_for_new_path(directory, suggested_name)` 只能给「建议文件名」，**没有 extensions/filters 参数**；三个后端也都没传：macOS 不设 `allowedContentTypes`，Windows 打开框不设 `SetFileTypes`、保存框硬编码 `All files (*.*)` 且不设 `SetDefaultExtension`，Linux 的 ashpd 请求不带 `.filter(...)`。后果：打开框能看到任意文件；保存框不会自动补后缀，用户删掉后缀也拦不住。**必须靠应用层兜底**：`model::encode_export` 按扩展名选格式（`.csv` / `.npy` / 其它纯文本），打开侧由 `image_doc` 校验并给出可读错误。想真正过滤只有三条路：Linux 自己弹 zenity/kdialog 时加 `--file-filter=…`；`[patch.crates-io]` fork gpui-pre 三个后端（各 10–20 行）；或换 `rfd`（注意主线程/COM 初始化与阻塞 UI） |
 
 **日常最容易被绊到的几点（速查）**
@@ -195,13 +235,13 @@ sudo apt install build-essential pkg-config clang libclang-dev \
    `os error 5` / `拒绝访问` 是写文件被拒（P2-12），不是文件损坏。
 2. **Windows 上 `convert` 不是 ImageMagick**（P2-10）：排查「EPS 说文件损坏」先跑
    `Get-Command convert`。
-3. **EPS/PS 必须有 Ghostscript**（P2-11）：`winget install ArtifexSoftware.GhostScript`，装完
-   程序自己找 `gswin64c.exe`。
+3. **EPS/PS 默认使用 stet**（P2-11）。需额外验证回退时可用 `winget install ArtifexSoftware.GhostScript`，
+   然后确认程序能找到 `gswin64c.exe`。
 4. **未签名产物必被拦**（P2-9）：SmartScreen / Gatekeeper，解除是 `Unblock-File` /
    `xattr -d com.apple.quarantine`；双击本机 `cargo` 产物不会拦，说明拦的是下载来的副本。
 5. **原生对话框没有类型过滤、也不补后缀**（P2-13）：任何「按扩展名决定格式」的逻辑都要能在
    用户输入 `data` 时补默认后缀，并在打开侧做校验。
-6. **测试总数按平台不同**：当前代码有 67 项单元测试，Windows 多一个 `cfg(windows)` 用例。
+6. **测试总数按平台不同**。本轮 macOS 为 73 项，Windows 包含额外的专属用例，待复跑。
 7. **快照测试前置条件**：`G3DATA_SNAPSHOT_DIR` 必设；Linux 需要 Vulkan（WSL 用 lavapipe）；
    Windows 快照**不含文字**（P2-7）；系统剪贴板里不能有图片（`keys-*` 场景会跳过）。
 8. **clippy 结果随工具链变**：Rust 1.96 报过 `needless_range_loop`、1.100 报过
@@ -234,7 +274,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
 
 ```sh
 cargo build -r                 # 零本项目警告
-cargo test -r --lib            # 67 项（Windows 68 项，多一个 Windows 专属用例）
+cargo test --locked -r --lib   # 按当前平台编译的用例执行
 cargo clippy -r --all-targets  # 目标零警告（2026-12-10 复跑为零）
 
 # 方向键准星 + 五种格式 + 菜单/对话框/Values/resize 断言；不设目录时该测试自动跳过
@@ -264,13 +304,12 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
   而离屏平台读的是**真实系统剪贴板**，里面已有一张图时粘贴会成功、断言失败（2026-12-01 在
   Windows 上踩过：手动粘贴测试留下的图）。现在检测到剪贴板里有图会打印 `keys: skipped` 并跳过，
   但想验证这条断言就得先清空（Windows：`[Windows.Forms.Clipboard]::Clear()`）。
-- EPS 分支需要系统 Ghostscript，没有时自动跳过；PDF/SVG 必须在内置渲染器路径下通过。
+- EPS 快照不再探测 gs。只有专门的 Ghostscript 回退单测在缺少外部工具时提前返回。
 - 在 macOS/Linux 上 `cargo tree -i clipboard-win` 必须为空，Windows 专属依赖不能漏进其他构建。
 - 对比内置渲染与外部工具：`G3DATA_VECTOR=external` 强制走 poppler/rsvg/gs。
-- `cargo fmt --check` 目前仍会报告 5 个未改动文件的历史格式差异
-  （`clipboard_image.rs`、`image_doc.rs`、`model.rs`、`screenshot.rs`、`vector.rs`）。
-  不要把全仓 `cargo fmt --check` 当门禁；改动的文件单独 `rustfmt` 即可；`build.rs` 与
-  `tests/snapshot.rs` 已由 `rustfmt` 整理过。
+- 目录整理后，用 `rustfmt --edition 2021 --check src/vector/mod.rs benches/*.rs` 单独检查新模块和基准程序。
+  全仓 `cargo fmt --check` 仍涉及 `src/clipboard_image.rs`、`src/screenshot.rs`、`src/window_view.rs`。
+  本轮交接保留原有代码格式。
 - 本机 `~/.cargo/config` 是老式文件名，cargo 1.96 每次都会打印
   ``warning: `/home/<user>/.cargo/config` is deprecated in favor of `config.toml` ``；那是环境提示，
   不是本项目警告，改名 `config.toml` 即可消失。
@@ -293,6 +332,11 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 ### 4.2 容易回退的跨平台修复
 
+本轮新增检查包括 `values_key_tracks_edits_with_and_without_a_live_canvas`（点集变更）、
+`svg_composites_translucent_color_once_before_bgra_conversion`（透明度与通道顺序）、
+`ps_uses_only_the_first_page`（页选择）和 `errors_and_empty_jobs_allow_fallback`（错误与半成品）。
+另有 Matplotlib EPS 偏移裁剪和 Ghostscript 实际回退测试，见 `src/vector/postscript.rs`、`src/vector/external.rs`。
+
 2026-12-10 在 macOS 上通过 67 项单元测试（44 张快照，默认与 `gpui-fast` 两种引擎）；同一天
 在 Linux X11 复跑默认引擎：67/67、44 张快照、全部断言通过。2026-12-09
 在 Linux X11（Ubuntu 20.04 / Rust 1.100.0 / Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast`
@@ -311,7 +355,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 | 检查点 | 怎么查 |
 | --- | --- |
-| PDF/SVG 进程内渲染，无外部工具 | 最小 `PATH` 下打开 `tests/example_figure.pdf` / `.svg`；或 `PATH=/usr/bin:/bin`；`G3DATA_VECTOR=external` 可对比外部工具；单测 `a_pdf_renders_without_an_external_converter`、`an_svg_renders_finer_at_a_higher_density` |
+| PDF/SVG 进程内渲染，无外部工具 | 最小 `PATH` 下打开 `tests/fixtures/example_figure.pdf` / `.svg`；或 `PATH=/usr/bin:/bin`；`G3DATA_VECTOR=external` 可对比外部工具；单测 `a_pdf_renders_without_an_external_converter`、`an_svg_renders_finer_at_a_higher_density` |
 | SVG `<text>` 使用系统字体 | 单测 `svg_text_is_drawn_with_system_fonts`；打开带刻度文字的 SVG，字形不能为空。该单测在只有 DejaVu/Liberation 的 WSL 上是硬门槛：`bind_generic_families()` 一旦失效就会失败 |
 | 图片通道为 BGRA | 单测检查红像素以 `00 00 ff` 到达渲染器；实机 PDF/SVG 的红绿蓝不能互换 |
 | 文件对话框失败不再静默 | 无 portal 的环境点 Open / Save As（含 Values 窗），必须弹错误；用户取消时静默。代码在 `window_view.rs` `do_open` / `do_save_as` 与 `values_view.rs` `do_save_as` |
@@ -325,10 +369,10 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | Windows Ghostscript 可执行名 | 单测 `windows_ghostscript_uses_its_console_executable_names`；Windows 上装 Ghostscript 后打开 EPS（`gswin64c.exe` / `gswin32c.exe`） |
 | Windows 系统工具不被当成转换器 | 单测 `a_windows_system_utility_is_not_taken_for_a_converter`、`the_windows_disk_utility_is_never_used_as_imagemagick`；实机没装 Ghostscript 时打开 `.eps`，必须看到 “no converter for EPS documents was found … install Ghostscript”，**不能**是 “this EPS document could not be rendered / the file may be damaged”（后者说明 `%SystemRoot%\System32\convert.exe` 又被当成了 ImageMagick） |
 | 矢量文档失败原因可读 | 单测 `a_rejected_pdf_explains_the_built_in_renderer_first`；拿一个坏 PDF（`echo "%PDF-1.7 junk" > bad.pdf`）打开，错误框第一句必须是内置渲染器的原因（`could not be parsed` 之类），而不是只有 “no converter” |
-| 矢量渲染不依赖 `%TEMP%` | 单测 `the_in_process_renderers_write_no_temporary_file`；实机把 `TEMP` 指向不可写目录（`$env:TEMP='C:\Windows\System32'`）后启动并打开 `tests\example_figure.pdf` / `.svg`，必须能正常载入。看到 `could not be written: 拒绝访问 (os error 5)` 就说明又退回写临时文件了 |
+| 矢量渲染不依赖 `%TEMP%` | 单测 `the_in_process_renderers_write_no_temporary_file`；实机把 `TEMP` 指向不可写目录（`$env:TEMP='C:\Windows\System32'`）后启动并打开 `tests\fixtures\example_figure.pdf` / `.svg`，必须能正常载入。看到 `could not be written: 拒绝访问 (os error 5)` 就说明又退回写临时文件了 |
 | WSLg 走 X11 | WSLg 中直接启动；用 `G3DATA_DISPLAY=wayland/x11` 覆盖。非交互 `wsl.exe` 会话没有可用显示，见 §2.3 |
 | Windows 默认保存目录 | 单测 `save_directory_for_images_without_a_path_is_usable`；Windows 优先 `USERPROFILE`，Unix 优先 `HOME` |
-| 快照样例与标定坐标 | 样例在 `tests/example_figure.*`；Values 场景的 X 两点同排、Y 两点同列，表内必须是有限读数而不是 `-nan`/`-inf` |
+| 快照样例与标定坐标 | 样例在 `tests/fixtures/example_figure.*`；Values 场景的 X 两点同排、Y 两点同列，表内必须是有限读数而不是 `-nan`/`-inf` |
 | 方向键微调准星 | 打开图片 → 鼠标移到图上 → 按方向键：应出现 1px 十字准星、系统指针被隐藏，点击落在准星上；移动鼠标恢复指针。绑定挂在窗口上下文 `G3data` 上（图像、菜单栏、根视图有焦点都生效），轴值输入框的 `Input` 上下文更深、仍优先，光标正常移动。步长在 100 % 及以上是 1 个图像像素，缩小时至少 1 个屏幕像素（否则准星看起来不动）。**不带 `Shift` 的方向键被准星占用，滚动改为 `Shift`+方向键**。准星激活后 `Space`/`Enter` 在准星位置落点（控制点待定时落下控制点），不用点鼠标。指针不在图像上时按键不会被消耗（不会出现“指针消失但准星没出现”），此时方向键仍然滚动。单测 `arrow_nudges_move_one_image_pixel…`、`arrow_nudge_steps_are_visible_at_every_zoom`、`a_click_follows_the_nudged_crosshair`；快照 `nudge-*` |
 | Windows release 无控制台 | 双击 `.exe` 只出窗口；`dumpbin /headers` 的 `Subsystem` 为 Windows GUI（打包脚本用 PE 头自检，2026-12-01 输出 `Windows GUI`） |
 | Windows 资源已嵌入 | `[System.Diagnostics.FileVersionInfo]::GetVersionInfo("g3data-rs.exe")` 应有 `FileVersion=0.3.2` / `ProductName=g3data-rs`；`EnumResourceNames` 应看到 `RT_ICON` / `RT_GROUP_ICON` / `RT_VERSION` / `RT_MANIFEST`（各 1 组以上） |
@@ -337,7 +381,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | Values 表列宽跟随窗口 | 快照 `values-7-width-*` 断言 y 表头在 420 px 窗口里位于 210 px、在 860 px 窗口里位于 430 px。列宽来自 `on_children_prepainted` 量到的表格实际宽度（不是 `viewport_size`），减去 `TABLE_BORDER` 后均分，低于 `COLUMN_MIN_WIDTH` 时夹住；`DataTable::scrollbar_visible(true, false)` 关掉永远用不上的横向滚动条。改回固定宽度，窗口拉宽时右半边会空着、并常驻一条横向滚动条 |
 | 取点误差用解析梯度 | `model::calc_point_error` 返回 `0.5 * \|∇V\|`（`dV/dalpha · dalpha/dp`，对数轴再乘 `ln10·V`）。竖直轴上正好等于原版「对角线 ±1 px、差值 /4」的结果（单测 `point_error_is_half_a_pixel_of_the_value_gradient` 的 0.05 / 0.625），但轴一倾斜两者就分道：y 轴 45° 时原版给出的 x 误差是 **0**（表格会印 8 位小数），反方向则高 41%。单测 `a_skewed_axis_keeps_the_error_honest`、`a_logarithmic_axis_scales_the_error_with_the_reading` 锁住这两点。改回对角线采样这两条会挂 |
 
-### 4.3 其他平台必须补测（交接重点）
+### 4.3 跨平台历史验证与待复测项（截至 2026-12-10）
 
 > **每个平台的数字是它自己最后一次实跑的结果**。2026-12-05 的改动（Values 表列宽跟随窗口、
 > 打包只留应用本体、CI 产出 AppImage）在 Windows 与 WSL 上复跑过：Windows **68/68 + 42 帧**、
@@ -352,20 +396,18 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 > 2026-12-01 的 Windows 与 WSL 两轮是按本节逐条走的，
 > 结论写在各自的表里；2026-12-05 的复跑只覆盖测试数与打包。
 >
-> **所有平台都包含 5 个平台无关单测**（转换器查找、错误文案、临时目录）、3 个方向键准星单测和
-> Values 列宽单测与取点误差的两个单测，期望值是 macOS/Linux **67**、Windows **68**（多一个
-> `cfg(windows)` 用例）。
+> 这里的测试数量仅对应当时的套件。新版本请按 §1.1 和 §4.1 复测。
 
 **macOS（2026-12-10：67/67 + 快照 44 张全过）**
 
 | 检查点 | 状态 | 怎么查 |
 | --- | --- | --- |
-| 当前 67 项 + 快照 | ✅ | `cargo test -r --lib` 67/67；快照 44 张、全部场景全过：`zoom: the - and + buttons are both 26x23`、`nudge: the arrow keys drew the crosshair…`、`values: the columns follow the window width (210px -> 430px)`、五种格式与 resize 断言；`X1` / `log10` / `>`、Values 控件排版正常。**新增用例**：`a_windows_system_utility_is_not_taken_for_a_converter`、`a_rejected_pdf_explains_the_built_in_renderer_first`、`a_document_no_converter_ran_on_still_asks_for_one`、`a_failed_external_converter_keeps_the_damaged_file_wording`、`the_in_process_renderers_write_no_temporary_file`、`arrow_nudges_move_one_image_pixel_and_stop_at_the_edges`、`arrow_nudge_steps_are_visible_at_every_zoom`、`a_click_follows_the_nudged_crosshair`、`columns_split_…`、`columns_stop_shrinking_…`、`both_columns_are_resized_together`、`point_error_is_half_a_pixel_of_the_value_gradient`、`a_skewed_axis_keeps_the_error_honest`、`a_logarithmic_axis_scales_the_error_with_the_reading` |
+| 当时 67 项 + 快照 | ✅ | `cargo test -r --lib` 67/67；快照 44 张、全部场景全过：`zoom: the - and + buttons are both 26x23`、`nudge: the arrow keys drew the crosshair…`、`values: the columns follow the window width (210px -> 430px)`、五种格式与 resize 断言；`X1` / `log10` / `>`、Values 控件排版正常。**新增用例**：`a_windows_system_utility_is_not_taken_for_a_converter`、`a_rejected_pdf_explains_the_built_in_renderer_first`、`a_document_no_converter_ran_on_still_asks_for_one`、`a_failed_external_converter_keeps_the_damaged_file_wording`、`the_in_process_renderers_write_no_temporary_file`、`arrow_nudges_move_one_image_pixel_and_stop_at_the_edges`、`arrow_nudge_steps_are_visible_at_every_zoom`、`a_click_follows_the_nudged_crosshair`、`columns_split_…`、`columns_stop_shrinking_…`、`both_columns_are_resized_together`、`point_error_is_half_a_pixel_of_the_value_gradient`、`a_skewed_axis_keeps_the_error_honest`、`a_logarithmic_axis_scales_the_error_with_the_reading` |
 | 内置渲染不再写临时文件（P2-12） | ✅ | 2026-12-06 复验：用 release 二进制分别打开 PDF/SVG/EPS，运行期间 `$TMPDIR` 没有新增 `g3data-rs-*`，退出后也无 `.png` 残留（外链 EPS 的临时文件读回后被删掉）。注：`$TMPDIR` 里有一个 2026-11-28 的旧目录 `g3data-rs-svgtext-<pid>`，是多轮前测试进程留下的残留，不在本轮产物里 |
 | EPS / PS | ✅ | 本机 `gs` 可用：快照的 `formats: eps loaded` 通过，bundle 用 `open -n … example_figure.eps` 启动正常、无错误框；「写出文件 → 读回内存 → 删除」的新路径没有留下临时文件 |
 | 原生 Open / Save As | ✅ 历史 | 实机确认正常（2026-11-30）。原生面板会等待用户完成选择 |
 | Open 首次冷启动 | ✅ 已测量，非本项目代码 | 新进程第一次构造 `NSOpenPanel` 519–569 ms（第二次 130 ms），面板可见再 +60–190 ms；`NSSavePanel` 冷启动 690 ms；要消除只能在启动后预热面板（需 macOS 专属 `unsafe` FFI），当前不做 |
-| 文件对话框没有类型过滤（P2-13） | 🟡 代码核对 | `model::encode_export` 对无后缀路径走纯文本分支（`unwrap_or_default()` → `_`），单测已覆盖 `.txt`/`.CSV`/`.npy`；真正的保存框交互（含 Sequoia 双后缀 workaround）未实机点。保存时输入不带后缀的文件名（例如 `data`）→ 应以纯文本格式落盘，不能报错、也不能写出 `data.` 之类怪名字；打开对话框能看到非图片文件属正常（上游无过滤）。还要留意 Sequoia 双后缀 bug：`a.sql` 可能变成 `a.sql.s`，`gpui-pre-macos` 里已有 workaround，升级系统后复验 |
+| 文件对话框没有类型过滤（P2-13） | 🟡 代码核对 | `model::encode_export` 对无后缀路径走纯文本分支（`unwrap_or_default()` → `_`），单测已覆盖 `.txt`/`.CSV`/`.npy`；真正的保存框交互（含 Sequoia 双后缀 workaround）未实机点。保存时输入不带后缀的文件名（例如 `data`）→ 应以纯文本格式落盘，不能报错、也不能写出 `data.` 之类怪名字；打开对话框能看到非图片文件属正常（上游无过滤）。还要留意 Sequoia 双后缀 bug：`a.sql` 可能变成 `a.sql.s`，`gpui_platform_macos` 里已有 workaround，升级系统后复验 |
 | 未签名 `.app` 的 Gatekeeper（P2-9） | ⏳ | 把 bundle 用浏览器/网盘/邮件传到另一台机器（带 `com.apple.quarantine`）双击，应被拦；`xattr -d -r com.apple.quarantine <app>` 后能开。本机 `cargo` 产物 + `open -n` 不拦属正常 |
 | 剪贴板图片 / 文本 | ✅ | 实机确认：Preview / 浏览器复制图片后 `⌘⇧V` 能载入；无图提示使用 macOS 文案（`Control+Shift+Command+4`） |
 | Capture Screen | 🟡 | 菜单项与 `⇧⌘C` 提示已在快照中确认；有/无屏幕录制权限的实际框选未跑 |
@@ -391,7 +433,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 | 检查点 | 状态 | 怎么查 |
 | --- | --- | --- |
-| 剪贴板图片（P1-7） | ⏳ | `wl-copy < tests/example_figure.png` 后 `Ctrl+Shift+V`；X11 已通过，Wayland flavor 未测 |
+| 剪贴板图片（P1-7） | ⏳ | `wl-copy < tests/fixtures/example_figure.png` 后 `Ctrl+Shift+V`；X11 已通过，Wayland flavor 未测 |
 | 原生 portal Open / Save | ⏳ | 在 GNOME/KDE 的 Wayland 会话点 Open/Save；`XDG_CURRENT_DESKTOP` 有值时程序优先 portal，取消不应弹错；停留 10 s 后仍应只有原生对话框；portal 明确报错时应回退至已安装的辅助对话框 |
 | 截图（P1-2/P1-3） | ⏳ | `grim`+`slurp` / `flameshot` / `spectacle` 各试一款；框选、取消、截图后窗口回前台 |
 | F11 / Ctrl+滚轮 / 拖放（P2-6） | ⏳ | 全屏受 compositor 控制；滚轮应触发 XInput2 scroll；拖放走 Wayland DnD |
@@ -418,7 +460,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 | 检查点 | 状态 | 怎么查 / 结论 |
 | --- | --- | --- |
-| 当前 68 项 / 构建 | ✅ | `cargo build -r` 零警告；`cargo test -r --lib` **68/68**（含 3 个方向键准星单测、3 个 Values 列宽单测与 Windows 专属的 `the_windows_disk_utility_is_not_used_as_imagemagick`）。2026-12-10 按 §4.1 全量复跑 |
+| 当时 68 项 / 构建 | ✅ | `cargo build -r` 零警告；`cargo test -r --lib` **68/68**（含 3 个方向键准星单测、3 个 Values 列宽单测与 Windows 专属的 `the_windows_disk_utility_is_never_used_as_imagemagick`）。2026-12-10 按 §4.1 全量复跑 |
 | clippy | ✅ | 零警告。修掉 `clipboard_image.rs` 的 `clippy::manual_find`（只在 Windows 编译，Linux 看不到） |
 | 离屏快照 | 🟡 | 已加 Windows dev-dependency 与 `headless_renderer()`，**42 张** PNG、全部断言通过（`nudge: …`、`zoom: the - and + buttons are both 26x23`、`values: the columns follow the window width (210px -> 430px)`、五种格式、菜单/Values/resize）；**PNG 无文字**（P2-7），EPS 因无 Ghostscript 跳过（Linux 是 44 张） |
 | 菜单加速键 | ✅ | 真实窗口 File 菜单为 `File / View / Help`，无 `Win+…`；Linux 快照里 `Ctrl+O`、`Ctrl+Shift+V`、`Ctrl+Shift+C` 显示正常 |
@@ -473,7 +515,7 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
   二进制压缩包。
 - Windows：`scripts\make-windows-app.cmd`（对 `.ps1` 的启动器，绕开默认 `Restricted` 执行策略）
   生成免安装目录与 `.zip`，目录里只有 `g3data-rs.exe`（图标已由 `build.rs` 嵌进 exe，不含 README/许可文本）；
-  manifest 由 `gpui-pre` 提供，`.ico` 与版本资源由 `build.rs` 嵌入（P2-2 已完成）。`-NoBuild`
+  manifest 由 `gpui` 提供，`.ico` 与版本资源由 `build.rs` 嵌入（P2-2 已完成）。`-NoBuild`
   只打包已编译产物，`-Offline` 用于没有网络的构建机。
 - **Windows 分发前必须知道的事**（P2-9）：免安装包没有签名，用户从浏览器/IM/网盘拿到 zip
   并解压后，`.exe` 会带 Mark-of-the-Web，双击会被 SmartScreen 拦成「无法识别的应用」。
@@ -487,12 +529,16 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 | 位置 | 内容 |
 | --- | --- |
-| `Cargo.toml` | `gpui-kit`、`resvg`/`hayro`、Windows `clipboard-win`、Windows `embed-resource`（构建脚本）、Windows `gpui-pre-wgpu`（仅在测试目标，见 P2-7）、`anyhow`（测试用的 `anyhow::Result`，全平台 dev-dependency）、`[[test]] snapshot`、`strip = true`、`gpui-fast` feature |
-| `build.rs` | Windows 下把 `assets/g3data.ico` 与 `VERSIONINFO` 编进可执行文件；manifest 由 `gpui-pre` 提供，不要重复嵌入 |
+| `Cargo.toml` | `gpui-kit`、`resvg`/`hayro`/`stet`、Windows `clipboard-win`、Windows `embed-resource`（构建脚本）、Windows `gpui_renderer_wgpu`（仅在测试目标，见 P2-7）、`anyhow`（测试用的 `anyhow::Result`，全平台 dev-dependency）、`[[test]] snapshot`、`strip = true`、`gpui-fast` feature |
+| `build.rs` | Windows 下把 `assets/g3data.ico` 与 `VERSIONINFO` 编进可执行文件；manifest 由 `gpui` 提供，不要重复嵌入 |
 | `src/main.rs` | Windows release 使用 GUI 子系统；其余只调 `g3data_rs::run()` |
 | `src/lib.rs` | 参数解析、GPUI Kit 初始化、`select_display_backend()`、`repair_dbus_session_address()`、`bind_keys()`、开窗 |
-| `src/vector.rs` | `rasterize()`：内置 PDF/SVG 渲染（**输出到内存，不写临时文件**，P2-12）、EPS 外部工具（临时文件用完即删）、转换器探测（跳过 Windows 系统目录，P2-10；含 `gswin64c.exe` / `gswin32c.exe`）、PATH 扩展、`bind_generic_families()` 通用族字体、`failure_message()` 错误文案 |
-| `src/image_doc.rs` | 文件/内存解码；矢量页从 PNG **字节**解码（`Cursor`），缩放、透明底铺白、BGRA 转换 |
+| [`src/vector/mod.rs`](src/vector/mod.rs) | 识别格式、设置默认 150 DPI、分派第一页渲染及回退 |
+| [`src/vector/pdf.rs`](src/vector/pdf.rs) | 用 hayro 渲染 PDF，直接传递 RGBA 像素 |
+| [`src/vector/svg.rs`](src/vector/svg.rs) | 用 resvg 渲染 SVG，处理系统字体和透明度 |
+| [`src/vector/postscript.rs`](src/vector/postscript.rs) | 用 stet 解释 EPS/PS，限制资源并检查不完整页面 |
+| [`src/vector/external.rs`](src/vector/external.rs) | 查找外部转换器，处理参数、临时文件和错误信息 |
+| `src/image_doc.rs` | 文件/内存解码；内置渲染的矢量页直接接收 RGBA 像素，缩放、透明底铺白、BGRA 转换 |
 | `src/clipboard_image.rs` | Windows `CF_DIB` / `CF_BITMAP` / `CF_DIBV5` → PNG |
 | `src/screenshot.rs` | `is_supported()`、macOS `screencapture`、Linux 工具探测与结果分类 |
 | `src/file_dialog.rs` | Linux 文件对话框：portal 报错 / 无桌面会话时回退 `zenity` / `kdialog`；**唯一能加 `--file-filter` 的地方**（P2-13） |
@@ -501,7 +547,10 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | `src/model.rs` | 标定/读数、`encode_export()` 按扩展名选 `.csv` / `.npy` / 纯文本——P2-13 的应用层兜底 |
 | `src/theme.rs` | GTK2 灰调配色、组件 token、字号/布局常量 |
 | `tests/snapshot.rs` | 五种格式、菜单/对话框、Values、交互与 resize 断言；`headless_renderer()` 给 Windows 补上离屏渲染器；剪贴板有图时跳过 `keys-*` |
-| `tests/example_figure.*`、`tests/make_example_figure.py` | 快照输入与生成脚本；EPS 需要 Ghostscript |
+| [`tests/fixtures/gnuplot.eps`](tests/fixtures/gnuplot.eps) | Gnuplot 生成的 EPS 样本，用于渲染对比 |
+| `tests/fixtures/example_figure.*`、`tests/make_example_figure.py` | 快照输入与生成脚本；EPS 默认使用 stet |
+| [`benches/vector.rs`](benches/vector.rs) | 测量 PDF/SVG 加载耗时，可选输出原始 BGRA 像素 |
+| [`benches/eps.rs`](benches/eps.rs) | 对比 Ghostscript 与 stet 耗时，保存成对的 PNG |
 | `scripts/make-macOS-app.sh` | macOS 打包；支持 `--features <list>` |
 | `scripts/make-linux-app.sh` | Linux 二进制 tar.gz + AppImage.tar.gz（后者需 `appimagetool`）；`--install` 安装图标与 `.desktop` |
 | `scripts/make-windows-app.cmd` | 上面 `.ps1` 的启动器：`-ExecutionPolicy Bypass -File`，绕开 Windows 默认 `Restricted` 策略 |
@@ -511,12 +560,12 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 ## 6. 尚未覆盖的验证与阻塞
 
-逐平台的补测表在 §4.3；这里只列阻塞点和当前无法下结论的项。
+本轮升级后的优先事项见 §1.3。以下列出此前各平台的验证边界，日期对应当次实测，升级后仍需复核。
 
-- **macOS 已按新代码跑测试（2026-12-10）**：67/67、快照 44 张（默认与 `gpui-fast` 两种引擎）；
+- **macOS 已按当时的代码跑测试（2026-12-10）**：67/67、快照 44 张（默认与 `gpui-fast` 两种引擎）；
   打包与最小 `PATH` 启动于
   2026-12-06 通过。**WSL 已按旧套件复跑（2026-12-05）**：64/64、快照 44 张、只读 `TMPDIR` 下的
-  PDF/SVG 均通过。**Linux X11 已按新代码复跑（2026-12-10）**：67/67、快照 44 张；
+  PDF/SVG 均通过。**Linux X11 已按当时的代码复跑（2026-12-10）**：67/67、快照 44 张；
   `gpui-fast` 仍是 2026-12-09 的 65/65 + 44 张；只读 `TMPDIR` 下的 PDF/SVG 于 2026-12-06 通过。
   仍未覆盖：真实 WM
   下的截图框选、F11、Ctrl+滚轮、拖放、分数缩放与原生 portal；`src/window_view.rs` 的
@@ -533,15 +582,47 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 - **Windows**：68 项、快照断言（42 张，含方向键准星与 Values 列宽）、clippy、打包已复跑
   （2026-12-10，§4.1 全量）；仍未覆盖：`gpui-fast`、
   中文用户名/带空格路径（P2-4）、125%/150% 缩放与跨屏拖动（P2-5）、F11/Ctrl+滚轮/拖放
-  （P2-6）、安装 Ghostscript 后的 EPS、原生 Open/Save 面板的交互（自动化会卡在模态框）。
+  （P2-6）、stet 默认 EPS 及 Ghostscript 回退、原生 Open/Save 面板的交互（自动化会卡在模态框）。
 - **Windows 离屏快照无文字**（P2-7）：断言能证明布局与交互，但像素级文字回归只能用真实窗口
   或 macOS/Linux 的快照。
 - **WSLg**：非交互 `wsl.exe` 会话的 X 屏幕无效，无法肉眼确认窗口；需要真实桌面终端再验一次
   截图、文件对话框、F11 与拖放。
 - **文件对话框没有类型过滤**（P2-13，决定不修）：三平台都只能靠应用层兜底；如果以后要给
-  用户「只看图片」的体验，需要 fork `gpui-pre` 的后端或换对话框库。
+  用户「只看图片」的体验，需要 fork `gpui` 的后端或换对话框库。
 - **未签名分发**（P2-9）：Windows SmartScreen / macOS Gatekeeper 会拦；签名流程尚未接入打包
   脚本，也没有证书。
 - **macOS 仍未测**：完整框选截图（屏幕录制权限后的正向路径）、P1-4/P1-5 的肉眼检查；Gatekeeper
   分发（P2-9）需要在另一台机器上验证「带 quarantine 被拦 → 解除后能开」。
 - P1-4/P1-5 依赖上游修复；P1-2/P1-3 依赖真实桌面环境复现。
+
+## PDF 与 SVG 加载基准（2026-12-18）
+
+在同一台 macOS 机器上，用 GPUI Kit 1.0.0 和相同的 Cargo dev 配置（应用 opt-level 1，依赖 3）分别测试旧的内存 PNG 流程和直接传递 RGBA 的流程。使用仓库中的 `tests/fixtures/example_figure.pdf` 和 `tests/fixtures/example_figure.svg`，每组预热一次，取 11 次加载的中位数。计时从读取文件到生成 GPUI RenderImage，不包含 GPU 上传和窗口绘制。六组预热帧的 BGRA 字节均与原版完全一致。
+
+| 格式 | DPI | 像素 | 原耗时 (ms) | 新耗时 (ms) | 加速比 |
+|---|---:|---:|---:|---:|---:|
+| PDF | 150 | 1050x600 | 10.32 | 4.04 | 2.55× |
+| PDF | 300 | 2100x1200 | 29.28 | 7.08 | 4.14× |
+| PDF | 600 | 4200x2400 | 98.28 | 24.91 | 3.95× |
+| SVG | 150 | 1200x686 | 26.56 | 16.60 | 1.60× |
+| SVG | 300 | 2400x1371 | 81.49 | 48.41 | 1.68× |
+| SVG | 600 | 4800x2743 | 301.91 | 176.02 | 1.72× |
+
+在项目根目录运行 `cargo bench --locked --profile dev --bench vector` 可测当前版本。请保持 `G3DATA_VECTOR` 未设置，确保使用内置渲染器。若需核对像素，可在命令后加 `-- 输出目录`，传入已存在的空目录。比较两个版本时，使用相同的基准程序和不同输出目录，逐个用 `cmp` 检查同名的 `.bgra` 文件。样例数据仅反映这两张图的热加载耗时。
+
+## EPS 与 PS 内置渲染（2026-12-18）
+
+默认使用 stet 0.13.0。若解释器报错、没有输出页或返回不完整的页，沿用外部转换器顺序，首先尝试 Ghostscript。早期平台测试记录中的 Ghostscript 安装要求仅适用于旧版本或外部模式。可用 `G3DATA_VECTOR=external` 强制使用外部转换器。stet 可能在 EPS 中途出错时仍返回绘图指令，因此要启用 `keep_partial_pages` 并检查 `last_error`，防止把只画出一部分的图交给用户取点。
+
+macOS 实测使用 `tests/fixtures/gnuplot.eps`（Gnuplot）和 `tests/fixtures/example_figure.eps`（Matplotlib）。在项目目录运行 `cargo bench --locked --profile dev --bench eps -- 输出目录`，需要 `gs` 在 PATH 中。测试程序分别直接调用两个后端，交替顺序，每组预热一次，统计 11 次的中位数。使用项目 dev 配置，计时从读取文件到取得 RGBA，包含 Ghostscript 10.03.1 进程启动、临时 PNG 的写入、解码和删除，以及 stet 每次新建解释器的耗时。保存对照图的时间不计入。结果反映两条应用加载路径的成本，不代表独立光栅器的速度。
+
+| 样本 | DPI | Ghostscript (ms) | stet (ms) | 加速比 |
+|---|---:|---:|---:|---:|
+| Gnuplot | 150 | 179.06 | 25.77 | 6.95× |
+| Gnuplot | 300 | 209.55 | 28.26 | 7.42× |
+| Gnuplot | 600 | 317.72 | 33.87 | 9.38× |
+| Matplotlib | 150 | 49.69 | 21.86 | 2.27× |
+| Matplotlib | 300 | 96.44 | 25.40 | 3.80× |
+| Matplotlib | 600 | 273.69 | 38.39 | 7.13× |
+
+六组画布尺寸相同。取 RGB 最大与最小通道差大于 42 的像素作为彩色前景，双向检查另一图的 3×3 邻域，最低覆盖率为 99.81%，5×5 邻域覆盖率均为 100%。该指标只检查彩色图形是否在邻近位置出现，不测量文字、灰度图或取点误差。Gnuplot 的字体、细线及 Matplotlib 的抗锯齿有可见差异。Windows 和 Linux 的这条新路径仍需实机验证。

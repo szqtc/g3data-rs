@@ -1,6 +1,5 @@
 //! Loading images and handing them to the renderer.
 
-use std::io::{BufRead, Cursor, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -30,11 +29,8 @@ pub struct ImageDoc {
 /// options the same way `g3data_image_insert()` did.
 ///
 /// PDF, PostScript/EPS and SVG files are first rasterised by [`vector`] — in
-/// process for PDF/SVG, through an external converter for PostScript/EPS or as
-/// a fallback. The page arrives as PNG bytes in memory; nothing is written to a
-/// temporary directory, which matters on machines where `%TEMP%` is not
-/// writable (there every PDF/SVG used to fail with `Access is denied`). For
-/// those formats, `--scale` asks for that many times more pixels from the
+/// process with external converters as a fallback. Built-in renderers hand over their pixel buffers directly.
+/// For those formats, `--scale` asks for that many times more pixels from the
 /// renderer instead of stretching the bitmap afterwards, which is what keeps a
 /// zoomed-in page sharp.
 pub fn load(path: &Path, options: &LoadOptions) -> Result<ImageDoc, String> {
@@ -54,40 +50,23 @@ pub fn load(path: &Path, options: &LoadOptions) -> Result<ImageDoc, String> {
         1.0
     };
     let dpi = (vector::is_vector(path)).then_some(vector::DPI * vector_scale);
-    let context = format!("file '{}'", path.display());
-
-    // A rasterised page never becomes a file: the pixels are decoded straight
-    // from the PNG the renderer produced.
-    if let Some(dpi) = dpi {
-        let raster = vector::rasterize(path, dpi)?;
-        let reader = image::ImageReader::new(Cursor::new(raster.bytes()))
-            .with_guessed_format()
-            .map_err(|error| format!("Error loading file '{}': {error}", path.display()))?;
-        return decode(
-            reader,
-            file_name,
-            options,
-            Some(dpi),
-            Some(path.to_path_buf()),
-            vector_scale,
-            &context,
-        );
-    }
-
-    let reader = image::ImageReader::open(path)
-        .map_err(|error| format!("Error loading file '{}': {error}", path.display()))?
-        .with_guessed_format()
-        .map_err(|error| format!("Error loading file '{}': {error}", path.display()))?;
-
-    decode(
-        reader,
+    let decoded = if let Some(dpi) = dpi {
+        vector::rasterize(path, dpi)?
+    } else {
+        image::ImageReader::open(path)
+            .and_then(|reader| reader.with_guessed_format())
+            .map_err(|error| format!("Error loading file '{}': {error}", path.display()))?
+            .decode()
+            .map_err(|error| format!("Error loading file '{}': {error}", path.display()))?
+    };
+    Ok(prepare(
+        decoded,
         file_name,
         options,
-        None,
+        dpi,
         Some(path.to_path_buf()),
         vector_scale,
-        &context,
-    )
+    ))
 }
 
 /// Decode an image that never touched the filesystem: a clipboard image or a
@@ -102,43 +81,29 @@ pub fn from_bytes(
     options: &LoadOptions,
 ) -> Result<ImageDoc, String> {
     let name = name.into();
-    let reader = image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
+    let decoded = image::load_from_memory(bytes)
         .map_err(|error| format!("Error decoding '{name}': {error}"))?;
-
-    decode(
-        reader,
-        name.clone(),
-        options,
-        None,
-        None,
-        1.0,
-        &format!("'{name}'"),
-    )
+    Ok(prepare(decoded, name, options, None, None, 1.0))
 }
 
-/// Shared decoding pipeline for both a file-backed page and in-memory bytes.
-fn decode<R: BufRead + Seek>(
-    reader: image::ImageReader<R>,
+/// Shared pixel pipeline for files, clipboard images and rendered pages.
+fn prepare(
+    decoded: image::DynamicImage,
     name: String,
     options: &LoadOptions,
     dpi: Option<f32>,
     path: Option<PathBuf>,
     vector_scale: f32,
-    source: &str,
-) -> Result<ImageDoc, String> {
-    let decoded = reader
-        .decode()
-        .map_err(|error| format!("Error loading {source}: {error}"))?;
-
-    let mut rgba = decoded.to_rgba8();
+) -> ImageDoc {
+    let has_alpha = decoded.color().has_alpha();
+    let mut rgba = decoded.into_rgba8();
     let (mut width, mut height) = rgba.dimensions();
 
     // A graph scanned or exported with a transparent background would
     // otherwise show the grey viewport through it, which makes thin black
     // curves nearly invisible. Composite onto white first, before resealing the
     // image, so that the resampler never mixes in transparent pixels.
-    if decoded.color().has_alpha() {
+    if has_alpha {
         flatten_onto_white(&mut rgba);
     }
 
@@ -176,14 +141,14 @@ fn decode<R: BufRead + Seek>(
 
     let render = Arc::new(RenderImage::new(vec![image::Frame::new(rgba)]));
 
-    Ok(ImageDoc {
+    ImageDoc {
         path,
         name,
         width,
         height,
         dpi,
         render,
-    })
+    }
 }
 
 /// Alpha-composite an RGBA image over an opaque white background.
@@ -213,6 +178,27 @@ fn flatten_onto_white(image: &mut image::RgbaImage) {
 mod tests {
     use super::*;
     use image::ImageEncoder;
+
+    #[test]
+    fn svg_composites_translucent_color_once_before_bgra_conversion() {
+        let path = std::env::temp_dir().join(format!("g3data-alpha-{}.svg", std::process::id()));
+        std::fs::write(
+            &path,
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="1">
+                <rect width="2" height="1" fill="red" fill-opacity="0.5"/>
+            </svg>"#,
+        )
+        .unwrap();
+        let result = load(&path, &LoadOptions::default());
+        std::fs::remove_file(path).unwrap();
+        let doc = result.unwrap();
+        let pixels = doc.render.as_bytes(0).unwrap();
+        let center = (doc.height as usize / 2) * doc.width as usize * 4;
+        let red = &pixels[center + 4..center + 8];
+        assert!((127..=128).contains(&red[0]));
+        assert_eq!(red, &[red[0], red[0], 255, 255]);
+        assert_eq!(&pixels[center - 4..center], &[255; 4]);
+    }
 
     #[test]
     fn flatten_replaces_transparent_pixels_with_white() {
@@ -275,7 +261,10 @@ mod tests {
             Ok(_) => panic!("garbage must be rejected"),
             Err(error) => error,
         };
-        assert!(error.contains("Screenshot"), "error mentions the source: {error}");
+        assert!(
+            error.contains("Screenshot"),
+            "error mentions the source: {error}"
+        );
     }
 
     /// The renderer is handed BGRA, so a red source pixel must reach it as
@@ -297,7 +286,17 @@ mod tests {
 
         let doc = from_bytes(&bytes, "Colours", &LoadOptions::default()).expect("decode png");
         let pixels = doc.render.as_bytes(0).expect("one frame");
-        assert_eq!(&pixels[0..4], [0, 0, 255, 255], "red became {:#?}", &pixels[0..4]);
-        assert_eq!(&pixels[4..8], [255, 0, 0, 255], "blue became {:#?}", &pixels[4..8]);
+        assert_eq!(
+            &pixels[0..4],
+            [0, 0, 255, 255],
+            "red became {:#?}",
+            &pixels[0..4]
+        );
+        assert_eq!(
+            &pixels[4..8],
+            [255, 0, 0, 255],
+            "blue became {:#?}",
+            &pixels[4..8]
+        );
     }
 }

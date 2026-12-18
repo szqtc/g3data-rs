@@ -31,7 +31,7 @@ pub const Y_AXIS_MARKER: u32 = 0x9cba4e;
 pub const POINT_MARKER: u32 = 0xff0000;
 /// Ring drawn around the point selected in the values table, so the row and
 /// the mark on the image can be matched at a glance.
-pub const POINT_HIGHLIGHT: u32 = 0x1a73e8;
+pub const POINT_HIGHLIGHT: u32 = 0xe11d48;
 
 pub const FONT_SIZE: f32 = 12.0;
 /// Font size of the radio labels ("None", "By X", "Scientific", ...).
@@ -218,27 +218,29 @@ pub fn paint_marker(window: &mut Window, origin: Point<Pixels>, x: f32, y: f32, 
     }
 }
 
-/// Ring around the data point picked in the values table.
-///
-/// The marker itself stays red — it marks a digitized point wherever it came
-/// from — so the selection is shown as a hollow square just outside it, which
-/// reads clearly against both the image and the grey viewport.
+/// The selected point replaces the square with an open, concentric marker.
+/// Radii are in screen pixels so zooming the plot never enlarges the marker.
 pub fn paint_highlight(window: &mut Window, origin: Point<Pixels>, x: f32, y: f32) {
-    const HALF: f32 = 9.0;
-    const BORDER: f32 = 2.0;
+    let center = origin + point(px(x), px(y));
+    let mut ring = |radius: f32, width: f32, color: gpui::Rgba| {
+        let r = px(radius);
+        window.paint_quad(quad(
+            Bounds::new(center - point(r, r), size(r * 2., r * 2.)),
+            r,
+            transparent_black(),
+            px(width),
+            color,
+            Default::default(),
+        ));
+    };
 
-    let bounds = Bounds::new(
-        origin + point(px(x - HALF), px(y - HALF)),
-        size(px(HALF * 2.0), px(HALF * 2.0)),
-    );
-    window.paint_quad(quad(
-        bounds,
-        px(2.),
-        transparent_black(),
-        px(BORDER),
-        rgb(POINT_HIGHLIGHT),
-        Default::default(),
-    ));
+    // A faint halo on light paper and a white keyline over dark curves.
+    // Leave both the center and the gap between the rings transparent.
+    ring(12., 4., rgba(0xe11d4824));
+    ring(10., 3.5, rgba(0xffffffd9));
+    ring(9., 1.5, rgb(POINT_HIGHLIGHT));
+    ring(4., 2.5, rgba(0xffffffe6));
+    ring(3.5, 2., rgb(POINT_HIGHLIGHT));
 }
 
 /// Crosshair drawn while the arrow keys move the placement point.
