@@ -36,13 +36,19 @@ the platform-by-platform status and the remaining gaps live in [PORTING.md](PORT
 
 ### Documentation
 
-- Both READMEs and PORTING.md record the 2026-12-18 macOS rerun of the restructured suite: 73/73
-  unit tests and 46 snapshots on both the default engine and `gpui-fast`, with `cargo check
-  --all-targets` and Clippy (`-D warnings`) clean. The `gpui-fast` snapshots differ in one frame,
-  `keys-1-paste.png`, which lacks the blue focus ring around the dialog's OK button.
+- Both READMEs and PORTING.md record the 2026-12-18 macOS and Linux reruns of the restructured
+  suite. Each platform passed 73/73 unit tests and produced 46 snapshots on both the default
+  engine and `gpui-fast`, with `cargo check --all-targets` and Clippy (`-D warnings`) clean for
+  both engines. The `gpui-fast` snapshots differ in one frame, `keys-1-paste.png`, which lacks the
+  blue focus ring around the dialog's OK button (1,620 pixels, maximum channel difference 97).
+  Linux ran on Ubuntu 20.04 with Ghostscript 9.50; the EPS snapshot was loaded by the built-in
+  stet renderer.
 - The directory layouts in both READMEs follow the new structure: `src/vector/` is split by
   format, vector samples live in `tests/fixtures/`, and the vector/EPS benchmarks live in
   `benches/`.
+- Both READMEs and PORTING.md warn not to raise the Ubuntu version or container in
+  `.github/workflows/build.yml`: the Linux job must stay on `buildpack-deps:focal` (Ubuntu 20.04,
+  glibc 2.31) so GitHub-built binaries keep running on the maintainer's Ubuntu 20.04 machine.
 
 ## [0.3.2] - 2026-12-10
 

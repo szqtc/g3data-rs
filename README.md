@@ -75,18 +75,21 @@ version is still 0.3.2. See [Unreleased changes](CHANGELOG.md#unreleased) and th
 | Platform | Build | Automated tests | UI / runtime | Packaging |
 | --- | --- | --- | --- | --- |
 | macOS (Apple Silicon, Rust 1.100) | ✅ no warnings; `cargo check --all-targets` and `cargo clippy --all-targets -- -D warnings` clean for both engines (2026-12-18) | ✅ **73/73** + 46 snapshots, default engine and `gpui-fast` (2026-12-18) | ✅ `.app` launches; all five formats, Open/Save and paste verified on a real machine (2026-12-10) | ✅ `make-macOS-app.sh` |
-| Linux X11 (Rust 1.100) | ✅ no warnings (2026-12-10) | ✅ **67/67** + 44 snapshots (2026-12-10; Ubuntu 20.04, Ghostscript 9.50) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified (2026-12-09) | ✅ `make-linux-app.sh` |
+| Linux X11 (Rust 1.100) | ✅ no warnings; `cargo check --all-targets` and `cargo clippy --all-targets -- -D warnings` clean for both engines (2026-12-18) | ✅ **73/73** + 46 snapshots, default engine and `gpui-fast` (2026-12-18; Ubuntu 20.04, Ghostscript 9.50) | ✅ real window; `Ctrl` shortcuts; X11 clipboard image, zenity fallback and minimal-font UI verified (2026-12-09) | ✅ `make-linux-app.sh` |
 | Linux Wayland | builds (`libwayland-dev`) | ⏳ never run inside a Wayland session | ⏳ full screen, drag and drop, fractional scaling and portal dialogs untested | ⏳ same as X11 |
 | WSL2 / Ubuntu 24.04 (Rust 1.96) | ✅ no warnings | ✅ **67/67** + 44 snapshots (2026-12-10, including EPS) | 🟡 starts and keeps running, but a non-interactive `wsl.exe` session has no display attached (see below) | — |
 | Windows 11 (Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621) | ✅ no warnings | ✅ **68/68** + 42 snapshots (2026-12-10; EPS skipped without Ghostscript) | ✅ GUI subsystem, sharp at 200 % scaling; `Ctrl+Shift+V` paste verified; **no screen capture** | ✅ `make-windows-app.cmd` |
 
-The macOS automated run dated 2026-12-18 is the only one on GPUI Kit 1.0.0. Both engines passed
-73/73 unit tests and produced 46 snapshots; 45 of the 46 `gpui-fast` frames are byte-identical to
-the default engine, and `keys-1-paste.png` differs only in the blue focus ring around the dialog's
-OK button, which `gpui-fast` does not draw. The other entries in that row, and the Linux, WSL and
-Windows rows, are the 2026-12-10 checks (Linux desktop checks: 2026-12-09) and predate the
-GPUI Kit 1.0.0 upgrade and the built-in EPS renderer. Linux, WSL and Windows still need validation
-with the new dependencies; release packages have not been rebuilt or verified for this revision.
+The macOS and Linux automated runs dated 2026-12-18 were on GPUI Kit 1.0.0. On both platforms each
+engine passed 73/73 unit tests and produced 46 snapshots; 45 of the 46 `gpui-fast` frames are
+byte-identical to the default engine, and `keys-1-paste.png` differs only in the blue focus ring
+around the dialog's OK button, which `gpui-fast` does not draw (1,620 pixels, maximum channel
+difference 97). The Linux snapshots loaded EPS through the built-in stet renderer, and the unit
+suite exercised the Ghostscript fallback against gs 9.50. Except for the macOS rows and the Linux
+build and automated-test entries, the remaining entries are the 2026-12-10 checks (Linux desktop
+checks: 2026-12-09) and predate the GPUI Kit 1.0.0 upgrade and the built-in EPS renderer. WSL and
+Windows still need validation with the new dependencies, as do the Linux real-window and packaging
+checks; release packages have not been rebuilt or verified for this revision.
 
 Test counts vary by platform. Windows has an extra check that the system disk utility
 `convert.exe` cannot be selected as ImageMagick.
@@ -214,7 +217,9 @@ sudo dnf install gcc-c++ pkgconf clang clang-devel openssl-devel libzstd-devel \
 A binary links against the glibc of the machine that built it, so **a build is only as portable as
 its build host**. The CI artifacts are built inside an Ubuntu 20.04 container, which keeps the
 requirement at **glibc ≥ 2.31** (Ubuntu 20.04 and newer); building on a newer distribution raises it
-to that distribution's glibc (22.04 → 2.35, 24.04 → 2.39).
+to that distribution's glibc (22.04 → 2.35, 24.04 → 2.39). **Do not raise the Ubuntu version of that
+container in `.github/workflows/build.yml`**: the maintainer's local machine is Ubuntu 20.04
+(glibc 2.31), so GitHub-built binaries that require a newer glibc will not start there.
 
 GPUI's text stack needs at least one common sans-serif font (DejaVu Sans / Noto Sans / Ubuntu /
 Segoe UI …). All visible strings are ASCII (`X1`, `log10`, `>`) and no longer depend on subscripts
@@ -772,8 +777,8 @@ cargo clippy --locked --all-targets -- -D warnings
 
 The 2026-12-09 Linux run reported one `needless_range_loop` warning in `src/window_view.rs` (the
 loop over the four marker corners); the loop now iterates the markers directly, and the 2026-12-10
-macOS and Linux runs are clean. `cargo build -r` itself has no warnings. Re-run clippy after a
-toolchain upgrade — the lints change.
+and 2026-12-18 runs are clean on both engines. `cargo build -r` itself has no warnings. Re-run
+clippy after a toolchain upgrade — the lints change.
 
 Unit tests in `src/model.rs` cover affine calibration (including axes rotated by 90° and
 parallel axes), logarithmic axes, complete finite axis-value parsing, number formatting, sorting,
@@ -830,14 +835,14 @@ cargo run --release --features gpui-fast      # straight from cargo
 
 The engine switch is a feature flag, so the same commands exercise the same code:
 `cargo test -r --features gpui-fast --lib` and `G3DATA_SNAPSHOT_DIR=… cargo test -r --features
-gpui-fast --test snapshot`. On macOS (2026-12-18) 73/73 and all 46 snapshots passed; 45 frames
-were byte-identical to the default engine and `keys-1-paste.png` differed only in the blue focus
-ring around the dialog's OK button (the default engine draws it, `gpui-fast` does not). On
-2026-12-10, 67/67 and all 44 snapshots had passed and were byte-identical. Linux X11 with
-`gpui-fast` (2026-12-09) passed 65/65 + 44; the two About-dialog frames differed from the default
-engine by one pixel each (a single channel step) and the other 42 were byte-identical. One cold
-Linux snapshot run (2026-12-06) ended with a SIGSEGV during exit after all assertions had passed;
-six subsequent runs and the 2026-12-09 run exited cleanly. CI does not cover this engine, and
+gpui-fast --test snapshot`. On macOS and Linux (2026-12-18) 73/73 and all 46 snapshots passed;
+on each platform 45 frames were byte-identical to the default engine and `keys-1-paste.png`
+differed only in the blue focus ring around the dialog's OK button (the default engine draws it,
+`gpui-fast` does not). Earlier runs: on 2026-12-10, 67/67 and 44 snapshots passed and were
+byte-identical; on Linux X11 (2026-12-09) 65/65 + 44 passed, with the two About-dialog frames
+differing from the default engine by one pixel each (a single channel step) and the other 42
+byte-identical. One cold Linux snapshot run (2026-12-06) ended with a SIGSEGV during exit after
+all assertions had passed; subsequent runs exited cleanly. CI does not cover this engine, and
 Windows / WSL are untested for it.
 
 To regenerate the five Matplotlib fixtures, run the following from the crate root with NumPy
@@ -851,7 +856,7 @@ python3 tests/make_example_figure.py
 ### Continuous integration
 
 `.github/workflows/build.yml` builds and tests three targets — Linux x86-64, Windows x86-64 and
-macOS — and fails on any warning (`clippy -D warnings`). The runner images are `ubuntu-22.04`,
+macOS — and fails on any warning (`clippy -D warnings`). The Windows and macOS jobs run on
 `windows-latest` and `macos-latest`; pinning a numbered macOS image breaks as soon as GitHub
 retires it (`The configuration 'macos-14-arm64-us-default' is not supported`), so the macOS
 architecture is detected at run time with `uname -m` and the package named after it. It does
@@ -869,12 +874,16 @@ Each job then packages its own platform with the script described above and uplo
 | `macos-<arch>` | `g3data-rs-<version>-macos-<arch>.app.zip` (double-clickable bundle; `<arch>` is `aarch64` or `x86_64` depending on the runner) |
 
 Pushing a `v*` tag runs the same matrix and attaches every package to a GitHub release. The Linux
-job builds inside an Ubuntu 20.04 container (`buildpack-deps:focal`, glibc 2.31) so the artefacts run
-on 20.04 and newer; it then downloads `appimagetool` (itself an AppImage, so the step runs it with
-`APPIMAGE_EXTRACT_AND_RUN=1` and no FUSE is needed) and finally checks that both the AppImage and the
-binary are executable, and which glibc version the binary demands. The macOS bundles are built on
-GitHub's macOS runners (no local Mac needed) and are unsigned, so a downloaded copy is subject to
-Gatekeeper (see "Platform differences").
+job must keep building inside an Ubuntu 20.04 container (`buildpack-deps:focal`, glibc 2.31):
+**do not raise the Ubuntu/container version in `.github/workflows/build.yml`** (for example to
+`ubuntu-22.04` or a newer `buildpack-deps` image). The maintainer's local machine is Ubuntu 20.04
+with glibc 2.31, and artifacts built against a newer glibc fail there with `GLIBC_2.35 not found`
+(22.04 → 2.35, 24.04 → 2.39). The 20.04 container keeps the requirement at 2.31 so downloaded
+GitHub binaries run locally and on 20.04 and newer. The Linux job then downloads `appimagetool`
+(itself an AppImage, so the step runs it with `APPIMAGE_EXTRACT_AND_RUN=1` and no FUSE is needed)
+and finally checks that both the AppImage and the binary are executable, and which glibc version
+the binary demands. The macOS bundles are built on GitHub's macOS runners (no local Mac needed) and
+are unsigned, so a downloaded copy is subject to Gatekeeper (see "Platform differences").
 
 ## Directory layout
 

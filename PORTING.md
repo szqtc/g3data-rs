@@ -13,15 +13,19 @@
 | 范围 | 结果 | 边界 |
 | --- | --- | --- |
 | macOS arm64，Rust 1.100.0 | 默认引擎与 `gpui-fast` 均通过 73/73 单测，Metal 离屏测试各生成 46 张快照、全部断言通过 | 两种引擎的 46 张中 45 张逐字节相同；`keys-1-paste.png` 的 OK 按钮蓝色焦点框只有默认引擎绘制，未定位原因。覆盖五种图像格式、方向键取点、Values 开关、行选中高亮及列宽、窗口缩放。未复测真实桌面和打包产物 |
-| 编译与静态检查 | 默认引擎与 `gpui-fast` 都通过 `cargo check --locked --all-targets` 和 `cargo clippy --locked --all-targets -- -D warnings` | `cargo fmt --check` 的差异见 §4.1 |
-| 矢量图加载 | PDF、SVG 六组 BGRA 与旧路径逐字节一致。EPS 两个样本、三档 DPI 均成功，Ghostscript 回退用例通过 | 文末有基准数据和测量口径。EPS 字体与抗锯齿有差异，无法据此推断所有 PS 文件兼容 |
-| Linux、WSL、Windows | 等待新依赖复测 | §1.4 和 §4.3 保留升级前的记录，不能当作本轮验收结果 |
+| Linux x86_64（Ubuntu 20.04），Rust 1.100.0 | 默认引擎与 `gpui-fast` 均通过 73/73 单测，WGPU 离屏测试各生成 46 张快照、全部断言通过 | 两种引擎的 46 张中 45 张逐字节相同；`keys-1-paste.png` 的差异与 macOS 相同（1,620 像素、最大单通道差 97、x 1278–1359、y 378–445）。`format-eps` 由内置 stet 载入（本机 gs 9.50 也可用）；未复测真实桌面和打包产物 |
+| 编译与静态检查 | 默认引擎与 `gpui-fast` 在 macOS 和 Linux 上都通过 `cargo check --locked --all-targets` 和 `cargo clippy --locked --all-targets -- -D warnings` | `cargo fmt --check` 的差异见 §4.1 |
+| 矢量图加载 | PDF、SVG 六组 BGRA 与旧路径逐字节一致。EPS 两个样本、三档 DPI 均成功，Ghostscript 回退用例通过 | 文末有基准数据和测量口径。EPS 字体与抗锯齿有差异，无法据此推断所有 PS 文件兼容；Linux 本轮由快照和单测验证内置 stet 与 gs 回退，未跑基准 |
+| WSL、Windows | 等待新依赖复测 | §1.4 和 §4.3 中 Linux 的真实桌面项仍是旧记录；WSL/Windows 各表保留升级前结果，不能当作本轮验收结果 |
 
 目录重组后复跑了 73 项单测、Metal 离屏测试、Clippy 和两组基准。与重组前的本机输出逐字节对照，
 46 张界面快照、6 份 PDF/SVG 原始 BGRA 和 12 张 EPS 对照 PNG 均一致。之后又用
 `--features gpui-fast` 跑完同一套单测和 46 张快照：73/73 通过，45 张与默认引擎逐字节相同，
 只有 `keys-1-paste.png` 缺少 OK 按钮外的蓝色焦点框（在 1880×1580 帧上差 1,620 个像素、
-最大单通道差 97，位置为 x 1278–1359、y 378–445）。基准复核使用以下命令，
+最大单通道差 97，位置为 x 1278–1359、y 378–445）。Linux（Ubuntu 20.04 / Rust 1.100.0 /
+Ghostscript 9.50）于同日按同一套命令复跑默认引擎与 `gpui-fast`：各 73/73 + 46 张快照，
+45 张逐字节相同，`keys-1-paste.png` 的差异与 macOS 完全一致；`formats: eps loaded` 由内置
+stet 完成，Ghostscript 回退单测通过。基准复核使用以下命令，
 其中 EPS 基准需要 PATH 中的 `gs`。两个目录参数用于保存对照文件。
 
 ```sh
@@ -45,6 +49,8 @@ G3DATA_SNAPSHOT_DIR="$(mktemp -d)" cargo test --locked --features gpui-fast \
 查看日志中的 `formats: eps loaded`、`values: the table window opened` 和 `resize:`。
 不设 `G3DATA_SNAPSHOT_DIR` 时，快照程序会直接退出。若报 `accessing a compatible Metal device`，
 先确认当前进程有权限访问 GPU，单元测试可用 `cargo test --locked --lib` 单独运行。
+Linux 使用同一组命令；离屏渲染走 WGPU，需要可用的 Vulkan 设备（无硬件时可走 lavapipe），
+不需要 Metal。
 
 ### 1.2 接手时先看这些代码
 
@@ -61,7 +67,7 @@ G3DATA_SNAPSHOT_DIR="$(mktemp -d)" cargo test --locked --features gpui-fast \
 ### 1.3 建议接手顺序
 
 1. **验证干净检出**。先在没有 Ghostscript 的机器上用默认模式打开 `tests/fixtures/example_figure.eps`，检查坐标轴、文字、误差棒及缩放。装好 Ghostscript 后运行 `cargo test --locked --lib ghostscript_handles_a_job_rejected_by_stet`。该用例在找不到 gs 时提前返回，不能凭绿色结果断言回退已运行。
-2. **复测 Windows、Linux X11 和 WSL**。按 §4.1 执行，优先检查 Windows 渲染依赖和路径、WSLg 真实窗口、Linux 字体和剪贴板。再测 `gpui-fast` 的 Values 窗口与异步关闭行为。旧版本的平台风险见 §6。
+2. **复测 Windows、WSL 和 Linux 真实桌面**。Linux 自动测试已在 2026-12-18 用新依赖通过（73/73 + 46 张快照，两种引擎），但仍需在真实 WM 下检查截图、文件对话框、字体和剪贴板。优先检查 Windows 渲染依赖和路径、WSLg 真实窗口；再测 `gpui-fast` 的 Values 窗口与异步关闭行为。旧版本的平台风险见 §6。
 3. **补充文档样本**。测试复杂 Illustrator EPS、带嵌入字体的 PS、多页 PS、损坏或不完整文档。核对实际曲线和标定点。手动对照时可用 `G3DATA_VECTOR=external cargo run --locked -- tests/fixtures/example_figure.eps`，该变量会跳过全部内置渲染器。
 4. **发布前**。复跑 release、打包与真实窗口验证，记录工具链、测试输出和缺失的场景，再按发布流程更新版本号和 Changelog。
 
@@ -130,6 +136,9 @@ sudo apt install build-essential pkg-config clang libclang-dev \
   上编出来的产物在 Ubuntu 20.04（2.31）上会因 `GLIBC_2.35 not found` 直接起不来。CI 的 Linux
   job 因此跑在 `buildpack-deps:focal`（Ubuntu 20.04，glibc 2.31）容器里，产物最低要求 2.31；
   本地/其它 CI 想在更老的系统上跑，就要在相应的容器或旧发行版里编，交叉编译解决不了这个。
+  **不要把 `.github/workflows/build.yml` 的 Linux 容器从 `buildpack-deps:focal` 换成更新的
+  Ubuntu 版本**：本机是 Ubuntu 20.04（glibc 2.31），GitHub 在 22.04/24.04 上编出的产物下载到
+  本机会报 `GLIBC_2.35 not found` / `GLIBC_2.39 not found`，直接无法运行。
 - 默认 PDF、SVG、PS/EPS 均为内置渲染。需要复测外部回退或运行 EPS 对比基准时再安装 `ghostscript`。
 - **PDF/SVG 不写临时文件**（P2-12）：内置渲染输出到内存，所以在 `/tmp` 只读的容器里也能用。
   外部转换器（`gs` / `pdftocairo`）仍要写 `/tmp`，那类环境只能靠内置渲染。
@@ -246,7 +255,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
    `xattr -d com.apple.quarantine`；双击本机 `cargo` 产物不会拦，说明拦的是下载来的副本。
 5. **原生对话框没有类型过滤、也不补后缀**（P2-13）：任何「按扩展名决定格式」的逻辑都要能在
    用户输入 `data` 时补默认后缀，并在打开侧做校验。
-6. **测试总数按平台不同**。本轮 macOS 为 73 项，Windows 包含额外的专属用例，待复跑。
+6. **测试总数按平台不同**。本轮 macOS 与 Linux 均为 73 项，Windows 包含额外的专属用例，待复跑。
 7. **快照测试前置条件**：`G3DATA_SNAPSHOT_DIR` 必设；Linux 需要 Vulkan（WSL 用 lavapipe）；
    Windows 快照**不含文字**（P2-7）；系统剪贴板里不能有图片（`keys-*` 场景会跳过）。
 8. **clippy 结果随工具链变**：Rust 1.96 报过 `needless_range_loop`、1.100 报过
@@ -280,7 +289,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
 ```sh
 cargo build -r                 # 零本项目警告
 cargo test --locked -r --lib   # 按当前平台编译的用例执行
-cargo clippy -r --all-targets  # 目标零警告（2026-12-10 复跑为零）
+cargo clippy -r --all-targets  # 目标零警告（2026-12-18 macOS/Linux 两种引擎均为零）
 
 # 方向键准星 + 五种格式 + 菜单/对话框/Values/resize 断言；不设目录时该测试自动跳过
 G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test -r --test snapshot
@@ -291,13 +300,17 @@ G3DATA_SNAPSHOT_DIR=/tmp/g3shots-fast cargo test -r --features gpui-fast --test 
 ```
 
 - 2026-12-09 的 Linux 复跑在 `src/window_view.rs` 报过 1 个 `needless_range_loop`（四个角点的
-  `for index in 0..4`，`eeeab8e` 引入）；该循环已改成直接遍历标记，2026-12-10 的 macOS 与
-  Linux 复跑零警告。升级工具链后仍要重跑 clippy。
+  `for index in 0..4`，`eeeab8e` 引入）；该循环已改成直接遍历标记，2026-12-10 与 2026-12-18 的
+  macOS/Linux 复跑均零警告（2026-12-18 同时检查默认与 `gpui-fast`）。升级工具链后仍要重跑 clippy。
 - 快照测试必须 `harness = false` 在平台主线程运行；Linux 用 WGPU 离屏渲染，macOS 用 Metal，
   Windows 由 `tests/snapshot.rs` 自己建 `WgpuHeadlessRenderer`（P2-7）。
 - **CI 已落地**：`.github/workflows/build.yml` 在三个目标上跑「构建 + 单测 + clippy
-  （`-D warnings`）」—— Linux x86-64（`ubuntu-22.04`）、Windows x86-64（`windows-latest`）、
-  macOS（`macos-latest`，架构由 `uname -m` 运行时探测）。**不要写死编号的 macOS 镜像**：
+  （`-D warnings`）」—— Linux x86-64（`runs-on: ubuntu-latest`，实际在 `buildpack-deps:focal`
+  容器里构建，Ubuntu 20.04 / glibc 2.31）、Windows x86-64（`windows-latest`）、
+  macOS（`macos-latest`，架构由 `uname -m` 运行时探测）。**不要把 workflow 的 Linux 容器提高到
+  更新的 Ubuntu 版本**（例如 `ubuntu-22.04` 或更新的 `buildpack-deps` 镜像）：这台本机是
+  Ubuntu 20.04（glibc 2.31），GitHub 用更高 glibc 编出的文件会因 `GLIBC_2.35 not found` 在本地
+  跑不起来，必须保持 `buildpack-deps:focal`。**不要写死编号的 macOS 镜像**：
   `macos-14` 退役后 job 直接报 `The configuration 'macos-14-arm64-us-default' is not
   supported`，整个 workflow 红掉。**离屏快照只在本地跑，CI 一律跳过**：托管
   runner 没有可靠的 GPU/软件适配器，Windows 快照本身也没有文字（P2-7），硬留在 CI 里只会让
@@ -342,6 +355,9 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 `ps_uses_only_the_first_page`（页选择）和 `errors_and_empty_jobs_allow_fallback`（错误与半成品）。
 另有 Matplotlib EPS 偏移裁剪和 Ghostscript 实际回退测试，见 `src/vector/postscript.rs`、`src/vector/external.rs`。
 
+2026-12-18 在 macOS 与 Linux X11 上复跑默认引擎与 `gpui-fast`：每个平台均为 73/73 单测、
+46 张快照、全部断言通过；两种引擎在各自平台上 45/46 逐字节相同（仅 `keys-1-paste.png` 的
+OK 按钮焦点框，1,620 像素、最大单通道差 97）。Linux 的 `format-eps` 由内置 stet 成功载入。
 2026-12-10 在 macOS 上通过 67 项单元测试（44 张快照，默认与 `gpui-fast` 两种引擎）；同一天
 在 Linux X11 复跑默认引擎：67/67、44 张快照、全部断言通过。2026-12-09
 在 Linux X11（Ubuntu 20.04 / Rust 1.100.0 / Ghostscript 9.50 / X11）复跑了默认与 `gpui-fast`
@@ -386,18 +402,24 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | Values 表列宽跟随窗口 | 快照 `values-7-width-*` 断言 y 表头在 420 px 窗口里位于 210 px、在 860 px 窗口里位于 430 px。列宽来自 `on_children_prepainted` 量到的表格实际宽度（不是 `viewport_size`），减去 `TABLE_BORDER` 后均分，低于 `COLUMN_MIN_WIDTH` 时夹住；`DataTable::scrollbar_visible(true, false)` 关掉永远用不上的横向滚动条。改回固定宽度，窗口拉宽时右半边会空着、并常驻一条横向滚动条 |
 | 取点误差用解析梯度 | `model::calc_point_error` 返回 `0.5 * \|∇V\|`（`dV/dalpha · dalpha/dp`，对数轴再乘 `ln10·V`）。竖直轴上正好等于原版「对角线 ±1 px、差值 /4」的结果（单测 `point_error_is_half_a_pixel_of_the_value_gradient` 的 0.05 / 0.625），但轴一倾斜两者就分道：y 轴 45° 时原版给出的 x 误差是 **0**（表格会印 8 位小数），反方向则高 41%。单测 `a_skewed_axis_keeps_the_error_honest`、`a_logarithmic_axis_scales_the_error_with_the_reading` 锁住这两点。改回对角线采样这两条会挂 |
 
-### 4.3 跨平台历史验证与待复测项（截至 2026-12-10）
+### 4.3 跨平台历史验证与待复测项（截至 2026-12-18）
 
-> **每个平台的数字是它自己最后一次实跑的结果**。2026-12-05 的改动（Values 表列宽跟随窗口、
-> 打包只留应用本体、CI 产出 AppImage）在 Windows 与 WSL 上复跑过：Windows **68/68 + 42 帧**、
-> WSL **67/67 + 44 帧**（含 `values: the columns follow the window width (210px -> 430px)`）。
-> macOS 已于 2026-12-10 复跑：**67/67 + 44 帧**，3 个列宽单测（`columns_split_…`、
-> `columns_stop_shrinking_…`、`both_columns_are_resized_together`）与 4 帧 `values-7-width-*` 均通过。
+> **每个平台的数字是它自己最后一次实跑的结果**。**2026-12-18**：macOS 与 Linux X11 都按新依赖
+> 复跑默认与 `gpui-fast`，各 **73/73 + 46 帧**；两种引擎在各自平台上 45/46 逐字节相同，仅
+> `keys-1-paste.png` 差 OK 按钮外的焦点框（1,620 像素、最大单通道差 97）。Linux 的 EPS 由内置
+> stet 载入，Ghostscript 回退单测在 gs 9.50 上通过。
+>
+> 2026-12-05 的改动（Values 表列宽跟随窗口、打包只留应用本体、CI 产出 AppImage）在 Windows 与
+> WSL 上复跑过：Windows **68/68 + 42 帧**、WSL **67/67 + 44 帧**（含
+> `values: the columns follow the window width (210px -> 430px)`）。macOS 与 Linux X11 的
+> 2026-12-10 记录（67/67 + 44 帧）是升级前的最后一次复跑，列宽单测
+> （`columns_split_…`、`columns_stop_shrinking_…`、`both_columns_are_resized_together`）与 4 帧
+> `values-7-width-*` 均通过。
 >
 > 2026-12-05 复跑的是 **WSL**（64/64、快照 44 张、五种格式、只读 `TMPDIR` 下的 PDF/SVG）。
-> **Linux X11 于 2026-12-10 复跑**：67/67 + 44 张，列宽单测与 `values-7-width-*` 通过；
-> `gpui-fast` 仍为 2026-12-09 的 65/65 + 44。其余界面项仍需真实 WM/Wayland。下表是
-> macOS / Linux Wayland / WSL / Windows 上**不能假设随之成立**的检查点。
+> **Linux X11 已于 2026-12-18 复跑**：73/73 + 46 张，默认与 `gpui-fast` 均通过（见上）；
+> 其余界面项仍需真实 WM/Wayland。下表是 macOS / Linux Wayland / WSL / Windows 上
+> **不能假设随之成立**的检查点。
 > 2026-12-01 的 Windows 与 WSL 两轮是按本节逐条走的，
 > 结论写在各自的表里；2026-12-05 的复跑只覆盖测试数与打包。
 >
@@ -421,17 +443,17 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 | 打包 | ✅ | 2026-12-06 用 0.3.0 重跑：`./scripts/make-macOS-app.sh` 产出 28.0 MB bundle（`build.rs` 在 macOS 是空操作，构建零警告）；`open -n` LaunchServices 启动正常；最小 `PATH` 打开 PDF/SVG/EPS 均正常；`--features gpui-fast` 独立 bundle（30.6 MB，id `org.g3data-rs.app.gpui-fast`）也能启动 |
 | 可选引擎 | ✅ | `cargo test -r --features gpui-fast --lib` 67/67；快照 44 张与默认引擎逐字节相同（2026-12-10） |
 
-**Linux X11（2026-12-10 复跑：67/67 + 快照 44 张；桌面项为 2026-12-09 结果）**
+**Linux X11（2026-12-18 复跑：73/73 + 快照 46 张；桌面项为 2026-12-09 结果）**
 
 | 检查点 | 状态 | 怎么查 |
 | --- | --- | --- |
-| 67 项 + 快照 | ✅ | 2026-12-10：`cargo test -r --lib` **67/67**；`G3DATA_SNAPSHOT_DIR=/tmp/g3shots cargo test -r --test snapshot` **44 张**、五种格式全 `loaded`（EPS 走 `gs` 9.50），`keys: the paste shortcut reached the action handler`（剪贴板无图，未跳过）、方向键准星/落点、`values: the columns follow the window width (210px -> 430px)`、`zoom: the - and + buttons are both 26x23` 与 resize 断言全过 |
-| clippy | ✅ 零警告 | 2026-12-10：`cargo clippy -r --all-targets` 零警告；2026-12-09 报的 `src/window_view.rs` `needless_range_loop` 已随 `eeeab8e` 的循环改写消失，`cargo build -r` 本身零本项目警告 |
+| 73 项 + 快照 | ✅ | 2026-12-18：`cargo test -r --lib` **73/73**，默认与 `gpui-fast` 均通过；`G3DATA_SNAPSHOT_DIR=… cargo test -r --test snapshot` **46 张**、全部断言通过，两种引擎 45/46 逐字节相同（`keys-1-paste.png` 差 1,620 像素、最大单通道差 97）；五种格式全 `loaded`（EPS 由内置 stet 渲染，本机也有 gs 9.50），`keys: the paste shortcut reached the action handler`（剪贴板无图，未跳过）、方向键准星/落点、`values: the columns follow the window width (210px -> 430px)`、`zoom: the - and + buttons are both 26x23` 与 resize 断言全过 |
+| clippy | ✅ 零警告 | 2026-12-18：默认与 `gpui-fast` 的 `cargo check --locked --all-targets` 和 `cargo clippy --locked --all-targets -- -D warnings` 均通过；2026-12-09 报的 `src/window_view.rs` `needless_range_loop` 已随 `eeeab8e` 的循环改写消失，`cargo build -r` 本身零本项目警告 |
 | 矢量错误文案 | 🟡 单测通过 | 单测 `a_rejected_pdf_explains_the_built_in_renderer_first` 通过；实际打开坏 PDF 的对话框未点 |
 | `/tmp` 只读时也能开 PDF/SVG（P2-12） | ✅ | 用 `TMPDIR=/proc`、无 `gs` 的 PATH 跑 0.3.0 快照：PDF/SVG 正常载入（42 张，EPS 按设计跳过）；内置渲染不写临时文件 |
 | `convert` 名冲突（P2-10） | ✅ 不适用 | Linux 上 `convert` 通常就是 ImageMagick；该修复只排除 `%SystemRoot%` 下的同名程序，Linux 不受影响。但要确认装了 ImageMagick 时 EPS 仍走 `convert` 成功（不是被误跳过） |
 | zenity/kdialog 回退 + 后缀（P2-13） | 🟡 | 回退已复测：`XDG_CURRENT_DESKTOP` 未设置时 `Ctrl+O` 直接弹 zenity；桌面会话下还需复测 portal 报错时的回退。**保存不带后缀**的交互仍未点 |
-| 可选引擎 `gpui-fast` | ✅ 2026-12-09 复跑正常 | 2026-12-09：**65/65 + 44 张**全过，About 两帧各差 1 像素（单通道差 1）、其余 42 张逐字节相同；未再出现退出 SIGSEGV。2026-12-06 曾冷跑后 SIGSEGV 一次，之后 6 次 exit 0；未定位到应用代码路径，CI 不覆盖 |
+| 可选引擎 `gpui-fast` | ✅ 2026-12-18 复跑正常 | 2026-12-18：**73/73 + 46 张**全过，45 张与默认引擎逐字节相同，`keys-1-paste.png` 与 macOS 相同只差 OK 按钮外的焦点框（1,620 像素、最大单通道差 97、x 1278–1359、y 378–445）；退出正常。历史：2026-12-09 为 65/65 + 44 张（About 两帧各差 1 像素），2026-12-06 曾冷跑后 SIGSEGV 一次，之后复跑均正常；CI 不覆盖 |
 | 文件对话框 / 截图 / F11 / 拖放 | ⏳ | 真实 WM 下各测一次；Wayland 相关项见下表 |
 
 **Linux Wayland（本机没有 Wayland 会话）**
@@ -502,7 +524,8 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
   未签名/未公证的 bundle 对外分发会被 Gatekeeper 拦（P2-9），要么让用户右键→打开/去掉
   quarantine，要么 Developer ID 签名 + `notarytool` 公证。
 - Linux：CI 在 `buildpack-deps:focal`（Ubuntu 20.04 / glibc 2.31）容器里构建，所以产物能在 20.04
-  及更新版本上跑；本地直接编则受本机 glibc 限制（见 §2.3）。
+  及更新版本上跑；本地直接编则受本机 glibc 限制（见 §2.3）。**不要把 workflow 的 Linux 容器升级
+  到更高 Ubuntu 版本**，否则这台 Ubuntu 20.04（glibc 2.31）机器无法运行 GitHub 编译的产物。
   `./scripts/make-linux-app.sh` 产出**两个压缩包**，每个里面只有一个可执行物：
   - `dist/g3data-rs-<ver>-linux-<arch>.tar.gz` —— cargo 原始产物 `target/release/g3data-rs`
     （单个文件，`-rwxr-xr-x`，解包即可运行）。
@@ -567,14 +590,14 @@ cargo test -r --test snapshot            # 断言全过；PNG 无文字，见 P2
 
 本轮升级后的优先事项见 §1.3。以下列出此前各平台的验证边界，日期对应当次实测，升级后仍需复核。
 
-- **macOS 已按当时的代码跑测试（2026-12-10）**：67/67、快照 44 张（默认与 `gpui-fast` 两种引擎）；
-  打包与最小 `PATH` 启动于
-  2026-12-06 通过。**WSL 已按旧套件复跑（2026-12-05）**：64/64、快照 44 张、只读 `TMPDIR` 下的
-  PDF/SVG 均通过。**Linux X11 已按当时的代码复跑（2026-12-10）**：67/67、快照 44 张；
-  `gpui-fast` 仍是 2026-12-09 的 65/65 + 44 张；只读 `TMPDIR` 下的 PDF/SVG 于 2026-12-06 通过。
-  仍未覆盖：真实 WM
-  下的截图框选、F11、Ctrl+滚轮、拖放、分数缩放与原生 portal；`src/window_view.rs` 的
-  `needless_range_loop` 已修，2026-12-10 复跑零警告。
+- **macOS 与 Linux X11 已按新依赖复跑（2026-12-18）**：两者均为 73/73、快照 46 张（默认与
+  `gpui-fast` 两种引擎），两种引擎在各自平台上 45/46 逐字节相同；Linux 的 `format-eps` 由内置
+  stet 载入，Ghostscript 回退单测通过。macOS 打包与最小 `PATH` 启动于 2026-12-06 通过；
+  **WSL 已按旧套件复跑（2026-12-10）**：67/67、快照 44 张（含 EPS），只读 `TMPDIR` 下的 PDF/SVG
+  均通过；Linux 只读 `TMPDIR` 下的 PDF/SVG 于 2026-12-06 通过。仍未覆盖：Linux 真实 WM 下的
+  截图框选、F11、Ctrl+滚轮、拖放、分数缩放与原生 portal，以及 Linux 真实窗口/打包复测；
+  Windows 与 WSL 的新依赖复测尚未进行；`src/window_view.rs` 的 `needless_range_loop` 已修，
+  2026-12-18 复跑零警告。
 - **Wayland / 真实 GNOME/KDE**：截图、窗口恢复、全屏、剪贴板图片、拖放、分数缩放、菜单图标
   全部未实测；Xephyr 验证不能替代。
 - **原生 portal 文件对话框**：X11 下已验证 zenity 回退；原生 portal 在真实 GNOME/KDE 未复测。
@@ -630,4 +653,4 @@ macOS 实测使用 `tests/fixtures/gnuplot.eps`（Gnuplot）和 `tests/fixtures/
 | Matplotlib | 300 | 96.44 | 25.40 | 3.80× |
 | Matplotlib | 600 | 273.69 | 38.39 | 7.13× |
 
-六组画布尺寸相同。取 RGB 最大与最小通道差大于 42 的像素作为彩色前景，双向检查另一图的 3×3 邻域，最低覆盖率为 99.81%，5×5 邻域覆盖率均为 100%。该指标只检查彩色图形是否在邻近位置出现，不测量文字、灰度图或取点误差。Gnuplot 的字体、细线及 Matplotlib 的抗锯齿有可见差异。Windows 和 Linux 的这条新路径仍需实机验证。
+六组画布尺寸相同。取 RGB 最大与最小通道差大于 42 的像素作为彩色前景，双向检查另一图的 3×3 邻域，最低覆盖率为 99.81%，5×5 邻域覆盖率均为 100%。该指标只检查彩色图形是否在邻近位置出现，不测量文字、灰度图或取点误差。Gnuplot 的字体、细线及 Matplotlib 的抗锯齿有可见差异。Linux 2026-12-18 的自动测试已覆盖内置 stet 路径：快照的 `formats: eps loaded` 通过，单测包含 `example_figure.eps` 的偏移框与彩色数据检查，以及 Ghostscript 回退用例（本机 gs 9.50）；Windows 仍需实机验证，Linux 的真实窗口人工核对也尚未复测。

@@ -69,16 +69,19 @@ GTK2 版 g3data 的重写：界面布局、菜单、快捷键、鼠标操作和�
 | 平台 | 构建 | 自动化测试 | 界面 / 运行 | 打包 |
 | --- | --- | --- | --- | --- |
 | macOS（Apple Silicon，Rust 1.100） | ✅ 零警告；两种引擎的 `cargo check --all-targets` 与 `cargo clippy --all-targets -- -D warnings` 均通过（2026-12-18） | ✅ **73/73** + 离屏快照 46 张，默认引擎与 `gpui-fast` 均通过（2026-12-18） | ✅ `.app` 可启动；五种格式、Open/Save、粘贴全部实机确认（2026-12-10） | ✅ `make-macOS-app.sh` |
-| Linux X11（Rust 1.100） | ✅ 零警告（2026-12-10） | ✅ **67/67** + 离屏快照 44 张（2026-12-10 复跑；Ubuntu 20.04、Ghostscript 9.50） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证（2026-12-09） | ✅ `make-linux-app.sh` |
+| Linux X11（Rust 1.100） | ✅ 零警告；两种引擎的 `cargo check --all-targets` 与 `cargo clippy --all-targets -- -D warnings` 均通过（2026-12-18） | ✅ **73/73** + 离屏快照 46 张，默认引擎与 `gpui-fast` 均通过（2026-12-18；Ubuntu 20.04、Ghostscript 9.50） | ✅ 真实窗口；`Ctrl` 快捷键；X11 剪贴板图片、zenity 回退、极简字体验证（2026-12-09） | ✅ `make-linux-app.sh` |
 | Linux Wayland | 可构建（`libwayland-dev`） | ⏳ 未在 Wayland 会话跑过 | ⏳ 全屏、拖放、分数缩放、portal 对话框均未实测 | ⏳ 同 X11 |
 | WSL2 / Ubuntu 24.04（Rust 1.96） | ✅ 零警告 | ✅ **67/67** + 快照 44 张（2026-12-10 复跑，含 EPS） | 🟡 能启动并持续运行，但非交互 `wsl.exe` 会话的显示没挂上（见下） | — |
 | Windows 11（Rust 1.100.1 / MSVC 14.42 / SDK 10.0.22621） | ✅ 零警告 | ✅ **68/68** + 离屏快照 42 张（2026-12-10 复跑；无 Ghostscript 时跳过 EPS） | ✅ GUI 子系统、200% 缩放下清晰；`Ctrl+Shift+V` 粘贴实测可用；**无框选截图** | ✅ `make-windows-app.cmd` |
 
-2026-12-18 的 macOS 自动测试是唯一在 GPUI Kit 1.0.0 上的一轮。两种引擎都通过 73/73 单元测试
-并生成 46 张快照；`gpui-fast` 的 46 张中有 45 张与默认引擎逐字节相同，`keys-1-paste.png` 只在
-对话框 OK 按钮外的蓝色焦点框上不同：默认引擎画，`gpui-fast` 不画。该行的其余项以及 Linux、
-WSL、Windows 各行是 2026-12-10 的检查（Linux 桌面项：2026-12-09），早于 GPUI Kit 1.0.0 升级和
-内置 EPS 渲染器。Linux、WSL 和 Windows 仍需用新依赖复测；本轮没有重新打包或验证发布产物。
+2026-12-18 的 macOS 与 Linux 自动测试都在 GPUI Kit 1.0.0 上完成。两个平台上的两种引擎都通过
+73/73 单元测试并生成 46 张快照；各平台上 `gpui-fast` 的 46 张中有 45 张与默认引擎逐字节相同，
+`keys-1-paste.png` 只在对话框 OK 按钮外的蓝色焦点框上不同：默认引擎画，`gpui-fast` 不画
+（1,620 个像素，最大单通道差 97）。Linux 快照中的 EPS 由内置 stet 渲染器载入，单元测试也覆盖了
+本机 gs 9.50 的 Ghostscript 回退。除 macOS 各行以及 Linux 的构建与自动化测试项外，其余条目仍是
+2026-12-10 的检查（Linux 桌面项：2026-12-09），早于 GPUI Kit 1.0.0 升级和内置 EPS 渲染器。
+WSL 和 Windows 仍需用新依赖复测，Linux 的真实窗口与打包也尚未复测；本轮没有重新打包或验证
+发布产物。
 
 测试项数因平台而异。Windows 额外检查系统磁盘工具 `convert.exe` 不会被误当作 ImageMagick。
 
@@ -186,7 +189,9 @@ sudo dnf install gcc-c++ pkgconf clang clang-devel openssl-devel libzstd-devel \
 
 二进制链接的是**编译它的那台机器**的 glibc，所以「在哪编」决定「能在哪跑」：CI 的产物在 Ubuntu
 20.04 容器里构建，要求保持在 **glibc ≥ 2.31**（Ubuntu 20.04 及更新）；在更新的发行版上自己编，
-要求就会抬到那个发行版的 glibc（22.04 → 2.35，24.04 → 2.39）。
+要求就会抬到那个发行版的 glibc（22.04 → 2.35，24.04 → 2.39）。**不要把
+`.github/workflows/build.yml` 里的 Ubuntu 版本或容器提高**：本机是 Ubuntu 20.04（glibc 2.31），
+GitHub 用更高 glibc 编出的产物在本机跑不起来。
 
 GPUI 的字体栈要求系统至少有一个常见无衬线字体（DejaVu Sans / Noto Sans / Ubuntu / Segoe UI 等）。
 界面文案已经全部改为 ASCII（`X1`、`log10`、`>`），不依赖下标或几何符号；但如果容器里只有
@@ -652,8 +657,8 @@ cargo clippy --locked --all-targets -- -D warnings
 ```
 
 2026-12-09 的 Linux 复跑在 `src/window_view.rs` 报过 1 个 `needless_range_loop`（四个标记角点的
-循环）；该循环已改成直接遍历标记，2026-12-10 的 macOS 与 Linux 复跑均零警告。`cargo build -r` 本身没有
-警告。换 Rust 版本后要重跑 clippy，lint 会变。
+循环）；该循环已改成直接遍历标记，2026-12-10 与 2026-12-18 的 macOS、Linux 复跑均零警告
+（2026-12-18 两种引擎都跑过）。`cargo build -r` 本身没有警告。换 Rust 版本后要重跑 clippy，lint 会变。
 
 `src/model.rs` 的单元测试覆盖仿射标定（包括旋转 90° 与平行轴）、对数轴、完整有限数值
 解析、读数格式化、排序和导出格式。`src/vector/`
@@ -699,12 +704,12 @@ cargo run --release --features gpui-fast      # 直接用
 
 引擎只是 feature flag，同一套命令跑同一份代码：`cargo test -r --features gpui-fast --lib` 与
 `G3DATA_SNAPSHOT_DIR=… cargo test -r --features gpui-fast --test snapshot`。最近的结果：
-macOS 2026-12-18 为 73/73，46 张快照全部通过；其中 45 张与默认引擎逐字节相同，
+macOS 与 Linux 2026-12-18 均为 73/73，46 张快照全部通过；各平台上 45 张与默认引擎逐字节相同，
 `keys-1-paste.png` 只有对话框 OK 按钮外的蓝色焦点框不同（默认引擎画，`gpui-fast` 不画）。
-2026-12-10 的 macOS 为 67/67，44 张快照与默认引擎逐字节相同；Linux X11 2026-12-09 的
+此前的 2026-12-10 macOS 为 67/67，44 张快照与默认引擎逐字节相同；Linux X11 2026-12-09 的
 `gpui-fast` 为 65/65 + 44 张，其中 About 两帧各差 1 个像素（单通道差 1）、其余 42 张逐字节相同。
-2026-12-06 有一次冷跑在全部断言通过后退出时 SIGSEGV，之后 6 次及 2026-12-09 的复跑均正常。
-CI 不覆盖这套引擎，Windows / WSL 也未测。
+2026-12-06 有一次冷跑在全部断言通过后退出时 SIGSEGV，之后复跑均正常。CI 不覆盖这套引擎，
+Windows / WSL 也未测。
 
 安装 NumPy 和 Matplotlib 后，可在项目根目录运行下列命令重新生成五份 Matplotlib 样本。
 脚本始终写入 `tests/fixtures/`，不会改动独立的 `gnuplot.eps`。
@@ -716,7 +721,7 @@ python3 tests/make_example_figure.py
 ### 持续集成
 
 `.github/workflows/build.yml` 在三个目标上构建并测试：Linux x86-64、Windows x86-64 和 macOS；任何警告都会让 CI 失败
-（`clippy -D warnings`）。镜像用 `ubuntu-22.04`、`windows-latest`、`macos-latest`：写死某个
+（`clippy -D warnings`）。Windows 与 macOS 任务分别用 `windows-latest`、`macos-latest`：写死某个
 编号的 macOS 镜像会在它退役后直接报 `The configuration 'macos-14-arm64-us-default' is not
 supported`，所以 macOS 的架构在运行时用 `uname -m` 探测，包名跟着架构走。**CI 不跑离屏快照**：快照
 需要真实 GPU 或可用的软件渲染适配器，托管 runner 无法稳定提供，所以它只是本地检查
@@ -731,11 +736,15 @@ supported`，所以 macOS 的架构在运行时用 `uname -m` 探测，包名跟
 | `windows-x86_64` | `g3data-rs-<version>-windows-x86_64.zip`（只有一个 `g3data-rs.exe`） |
 | `macos-<arch>` | `g3data-rs-<version>-macos-<arch>.app.zip`（可直接双击的 `.app`；`<arch>` 是 `aarch64` 或 `x86_64`，取决于镜像） |
 
-推 `v*` tag 会跑同一套矩阵，把所有产物挂到 GitHub release 上。Linux 任务在打包前会下载
-`appimagetool`（它自己也是个 AppImage，所以用 `APPIMAGE_EXTRACT_AND_RUN=1` 运行，不需要 FUSE），
-打包后再校验 AppImage 带可执行位、tar.gz 里的 `AppRun` 与二进制也带可执行位。macOS 的包由
-GitHub 的 macOS runner 构建（本地不需要 Mac），且**未签名**，下载后受 Gatekeeper 限制
-（见「各平台的差异」）。
+推 `v*` tag 会跑同一套矩阵，把所有产物挂到 GitHub release 上。Linux 任务必须继续在 Ubuntu 20.04
+容器（`buildpack-deps:focal`，glibc 2.31）里构建：**不要把 `.github/workflows/build.yml` 中的
+Ubuntu/容器版本提高**（例如换成 `ubuntu-22.04` 或更新的 `buildpack-deps` 镜像）。本机是
+Ubuntu 20.04（glibc 2.31），在更新版 Ubuntu 上编出的产物会因 `GLIBC_2.35 not found` 等错误在
+本机无法启动（22.04 → 2.35，24.04 → 2.39）；保持 20.04 容器才能让下载的 GitHub 产物在本机以及
+20.04 及更新系统上运行。打包前 Linux 任务会下载 `appimagetool`（它自己也是个 AppImage，所以用
+`APPIMAGE_EXTRACT_AND_RUN=1` 运行，不需要 FUSE），打包后再校验 AppImage 带可执行位、tar.gz 里的
+`AppRun` 与二进制也带可执行位。macOS 的包由 GitHub 的 macOS runner 构建（本地不需要 Mac），且
+**未签名**，下载后受 Gatekeeper 限制（见「各平台的差异」）。
 
 ## 目录结构
 
